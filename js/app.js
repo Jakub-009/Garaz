@@ -1,9 +1,9 @@
 import * as S from './store.js';
 import { icon } from './icons.js';
 import { esc, num, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
-import { entryTotal, odometer, kmPoints, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
+import { entryTotal, odometer, kmPoints, ownership, costsSince, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.2.1';
+const VERSION = '1.3.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -323,6 +323,38 @@ function viewStart() {
   $view.querySelector('#upd-km').addEventListener('click', () => openKmSheet(v));
 }
 
+// ---------- OD ZAKUPU ----------
+function plural(n, one, few, many) {
+  if (n === 1) return one;
+  const d = n % 10, h = n % 100;
+  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+}
+
+function durationText(days) {
+  const months = Math.floor(days / 30.44);
+  if (months < 1) return `${days} ${plural(days, 'dzień', 'dni', 'dni')}`;
+  const y = Math.floor(months / 12), m = months % 12;
+  const ys = y ? `${y} ${plural(y, 'rok', 'lata', 'lat')}` : '';
+  const ms = m ? `${m} mies.` : '';
+  return [ys, ms].filter(Boolean).join(' ');
+}
+
+function sinceCard(v, list) {
+  const k = costsSince(v, list, odoOf(v, list));
+  const row = (name, val, strong) => `<div class="trow"><span class="name"${strong ? ' style="font-weight:650"' : ''}>${name}</span><span class="eamt"${strong ? ' style="font-size:17px"' : ''}>${val}</span></div>`;
+  const fuelLabel = k.fuelGap ? (k.firstTank ? `Paliwo <span class="esub">od ${dateLong(k.firstTank)}</span>` : 'Paliwo <span class="esub">brak tankowań</span>') : 'Paliwo';
+  return `<section class="card" style="padding:12px 18px 10px;margin-bottom:12px">
+    <div class="card-head"><h2>Od zakupu</h2><span class="esub">${dateLong(v.zakupData)}</span></div>
+    ${k.purchase ? row('Zakup', zlx(k.purchase)) : ''}
+    ${row('Serwis i wydatki', zlx(k.other))}
+    ${row(fuelLabel, zlx(k.fuel))}
+    <div style="border-top:1px solid var(--line);margin-top:4px"></div>
+    ${row('Razem', zlx(k.total), true)}
+    ${k.run100 != null ? `<div class="sumbox" style="margin-top:8px"><span>Koszt jazdy</span><span class="v">${zl(k.run100, 0)}/100 km</span></div>
+      <p class="hint" style="padding:6px 0 2px">Paliwo, serwis i wydatki – bez ceny zakupu.</p>` : ''}
+  </section>`;
+}
+
 // ---------- HISTORIA ----------
 let histFilter = 'all';
 
@@ -346,12 +378,13 @@ function viewHistoria() {
 
   $view.innerHTML = `
     ${vehicleHead(v)}
+    ${v.zakupData ? sinceCard(v, list) : ''}
     <div class="choice scroll" style="margin-bottom:12px">${f('all', 'Wszystko')}${f('tank', 'Tankowania')}${f('serwis', 'Serwis')}${f('wydatek', 'Wydatki')}</div>
-    <div class="summary">
+    ${v.zakupData ? '' : `<div class="summary">
       <span>W ${y}: <b>${zl(Math.round(sumPeriod(list, y)))}</b></span>
       ${c.avg != null ? `<span>Spalanie: <b>${fmt(c.avg, 1)} l/100 km</b></span>` : ''}
       ${per100 != null ? `<span>Paliwo: <b>${zl(per100, 2)}/100 km</b></span>` : ''}
-    </div>
+    </div>`}
     ${groups.length ? groups.map((g) => {
       const [yy, mm] = g.k.split('-');
       const sum = g.items.reduce((a, e) => a + entryTotal(e), 0);
@@ -515,7 +548,7 @@ function viewKalkulator() {
 
 // ---------- PRZEBIEG ----------
 const MSHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
-const SRC = { odczyt: 'Aktualizacja', tank: 'Tankowanie', serwis: 'Serwis', wydatek: 'Wydatek', start: 'Stan początkowy' };
+const SRC = { zakup: 'Zakup', odczyt: 'Aktualizacja', tank: 'Tankowanie', serwis: 'Serwis', wydatek: 'Wydatek', start: 'Stan początkowy' };
 
 function kmChart(points) {
   const c = chartPoints(points, 12);
@@ -548,6 +581,7 @@ function viewPrzebieg() {
   const pts = ptsOf(v);
   const months = monthlyKm(pts, 12).filter((m) => m.diff != null).reverse();
   const avg = avgPerMonth(pts);
+  const own = ownership(v, odoOf(v));
   const rows = pts.slice().reverse().slice(0, 40);
   $view.innerHTML = `
     <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
@@ -561,6 +595,12 @@ function viewPrzebieg() {
         <div style="margin-top:12px">${kmChart(pts)}</div>
         <button class="btn soft small" id="upd-km" style="width:100%;margin-top:8px">${icon('gauge', 20)}Aktualizuj przebieg</button>
       </section>
+      ${own ? `<section class="card" style="padding:10px 18px">
+        <div class="card-head" style="padding-top:4px"><h2>Od zakupu</h2><span class="esub">${dateLong(v.zakupData)}</span></div>
+        <div class="trow"><span class="name">Masz go</span><span class="eamt">${durationText(own.days)}</span></div>
+        ${own.kmDriven != null ? `<div class="trow"><span class="name">Przejechane</span><span class="eamt">${fmt(own.kmDriven)} km</span></div>` : ''}
+        ${own.perYear != null ? `<div class="trow"><span class="name">Rocznie</span><span class="eamt">${own.days < 365 ? '≈ ' : ''}${fmt(Math.round(own.perYear / 100) * 100)} km</span></div>` : ''}
+      </section>` : ''}
       ${months.length ? `<section class="card" style="padding:10px 18px">
         <div class="card-head" style="padding-top:4px"><h2>Przejechane</h2></div>
         ${months.map((m) => { const [y, mm] = m.m.split('-'); return `<div class="trow"><span class="name">${cap(MONTHS[Number(mm) - 1])} ${y}</span><span class="eamt">${m.approx ? '≈ ' : ''}${fmt(m.diff)} km</span></div>`; }).join('')}
@@ -689,6 +729,12 @@ function viewPojazd(r) {
           <div class="choice">${Object.entries(S.FUELS).map(([k, l]) => `<button type="button" class="${v.paliwo === k ? 'on' : ''}" data-fuel="${k}">${l}</button>`).join('')}</div>
         </div>
         ${hasLpg(v) ? `<label class="field">LPG od przebiegu (km)<input id="p-lpg" type="text" inputmode="numeric" value="${v.lpgOdKm ?? ''}" placeholder="przy montażu instalacji"></label>` : ''}
+        <h2 style="font-size:16px;font-weight:650;margin:10px 0 -4px">Zakup <span class="esub" style="font-weight:400">· opcjonalnie</span></h2>
+        <div class="grid2">
+          <label class="field">Data zakupu<input id="p-zdata" type="date" value="${v.zakupData || ''}"></label>
+          <label class="field">Cena (zł)<input id="p-zkwota" type="text" inputmode="decimal" value="${v.zakupKwota != null ? inputNum(v.zakupKwota) : ''}"></label>
+        </div>
+        <label class="field">Przebieg przy zakupie (km)<input id="p-zkm" type="text" inputmode="numeric" value="${v.zakupKm ?? ''}"></label>
       </div>
       <div class="actions"><div class="actions-in">
         ${isNew ? '' : `<button class="btn danger" id="p-del" aria-label="Usuń pojazd">${icon('trash', 22)}</button>`}
@@ -702,6 +748,9 @@ function viewPojazd(r) {
       v.silnik = q('#p-silnik').value.trim();
       v.startKm = num(q('#p-km').value) != null ? Math.round(num(q('#p-km').value)) : null;
       if (q('#p-lpg')) v.lpgOdKm = num(q('#p-lpg').value) != null ? Math.round(num(q('#p-lpg').value)) : null;
+      v.zakupData = q('#p-zdata').value || null;
+      v.zakupKwota = num(q('#p-zkwota').value);
+      v.zakupKm = num(q('#p-zkm').value) != null ? Math.round(num(q('#p-zkm').value)) : null;
     };
     $view.querySelectorAll('[data-fuel]').forEach((b) => b.addEventListener('click', () => { keep(); v.paliwo = b.dataset.fuel; draw(); }));
     q('#p-img').addEventListener('click', () => q('#p-file').click());

@@ -17,12 +17,20 @@ export function uid() {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 }
 
+// identyfikator zaczyna się od znacznika czasu utworzenia – z niego odtwarzamy datę dodania pojazdu
+function idDate(id) {
+  const ts = parseInt(String(id || '').slice(0, -6), 36);
+  if (!ts || ts < 1577836800000 || ts > 4102444800000) return null;
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function normalize(d) {
   const base = empty();
   if (!d || typeof d !== 'object') return base;
   return {
     schema: SCHEMA,
-    vehicles: Array.isArray(d.vehicles) ? d.vehicles.map((v) => ({ terminy: [], ...v, terminy: Array.isArray(v.terminy) ? v.terminy : [] })) : [],
+    vehicles: Array.isArray(d.vehicles) ? d.vehicles.map((v) => ({ terminy: [], ...v, startData: v.startData || idDate(v.id), terminy: Array.isArray(v.terminy) ? v.terminy : [] })) : [],
     entries: Array.isArray(d.entries) ? d.entries : [],
     readings: Array.isArray(d.readings) ? d.readings : [],
     settings: { ...base.settings, ...(d.settings || {}) }

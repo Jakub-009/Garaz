@@ -22,10 +22,15 @@ export function kmPoints(v, list, reads = []) {
   for (const e of list) if (e.km != null && e.data) pts.push({ data: e.data, km: e.km, src: e.typ, id: e.id });
   for (const r of reads) if (r.km != null && r.data) pts.push({ data: r.data, km: r.km, src: 'odczyt', id: r.id });
   if (num(v.startKm) != null) {
-    const first = pts.reduce((m, p) => (!m || p.data < m ? p.data : m), null);
-    const d = v.startData && (!first || v.startData <= first) ? v.startData : (first || v.startData);
+    let d = v.startData;
+    if (!d) {
+      // brak daty dodania: stan początkowy jest najwyższy znany, więc stawiamy go po ostatnim punkcie
+      const lastP = pts.reduce((m, p) => (!m || p.data > m ? p.data : m), null);
+      d = lastP || null;
+    }
     if (d) pts.push({ data: d, km: num(v.startKm), src: 'start', id: 'start' });
   }
+  if (v.zakupData && num(v.zakupKm) != null) pts.push({ data: v.zakupData, km: num(v.zakupKm), src: 'zakup', id: 'zakup' });
   return pts.sort((a, b) => (a.data === b.data ? a.km - b.km : a.data < b.data ? -1 : 1));
 }
 
@@ -162,6 +167,30 @@ export function avgPerMonth(points) {
   const days = (t(pts[pts.length - 1].data) - t(pts[0].data)) / DAY;
   if (days < 20) return null;
   return (pts[pts.length - 1].km - pts[0].km) / (days / 30.44);
+}
+
+// --- zakup / posiadanie ---
+export function ownership(v, odo) {
+  if (!v.zakupData) return null;
+  const days = Math.max(0, daysBetween(v.zakupData, today()));
+  const kmDriven = num(v.zakupKm) != null ? Math.max(0, odo - num(v.zakupKm)) : null;
+  const perYear = kmDriven != null && days >= 60 ? kmDriven / (days / 365.25) : null;
+  return { days, kmDriven, perYear };
+}
+
+export function costsSince(v, list, odo) {
+  const since = v.zakupData || null;
+  const inRange = list.filter((e) => !since || (e.data && e.data >= since));
+  const fuel = inRange.filter((e) => e.typ === 'tank').reduce((a, e) => a + entryTotal(e), 0);
+  const other = inRange.filter((e) => e.typ !== 'tank').reduce((a, e) => a + entryTotal(e), 0);
+  const tanks = inRange.filter((e) => e.typ === 'tank').map((e) => e.data).sort();
+  const firstTank = tanks[0] || null;
+  const fuelGap = !!since && (!firstTank || daysBetween(since, firstTank) > 31);
+  const purchase = num(v.zakupKwota) || 0;
+  const kmSince = num(v.zakupKm) != null ? odo - num(v.zakupKm) : null;
+  const fuel100 = fuelCostPer100(list);
+  const run100 = fuel100 != null && kmSince > 0 ? fuel100 + (other / kmSince) * 100 : null;
+  return { purchase, fuel, other, total: purchase + fuel + other, firstTank, fuelGap, run100 };
 }
 
 // --- terminy ---
