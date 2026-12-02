@@ -7,7 +7,11 @@ Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają *
 
 - **Pojazdy** – marka, model, rok, silnik, paliwo (w tym Benzyna + LPG), obrazek (np. logo marki z telefonu).
   Zmiana pojazdu: dotknij jego nazwy u góry ekranu.
-- **Zakup** – data, cena i przebieg przy zakupie: czas posiadania, km rocznie, koszty od zakupu i koszt jazdy na 100 km.
+- **Historia** – zakładki Wszystko / Paliwo / Serwis / Wydatki; każda kategoria liczy tylko swoje.
+  Dotknięcie wpisu otwiera podgląd z przyciskami Edytuj, Powiel (kopia z dzisiejszą datą) i Usuń.
+- **Ekran pojazdu** (dotknij przebiegu na Starcie) – przebieg z wykresem, dane od zakupu i koszty osobno:
+  serwis łącznie, wydatki na miesiąc, paliwo na 100 km.
+- **Zakup** – data, cena i przebieg przy zakupie.
 - **Przebieg** – szybka aktualizacja ze Startu i wykres z ostatnich 12 miesięcy z podziałem na miesiące.
   Liczą się też kilometry wpisane przy tankowaniach i serwisie.
 - **Tankowania** – litry, cena, kwota (liczy się sama), „do pełna” i „poprzednie niezapisane”.
