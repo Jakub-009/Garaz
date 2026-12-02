@@ -9,10 +9,24 @@ export function entryTotal(e) {
   return num(e.kwota) || 0;
 }
 
-export function odometer(v, list) {
+export function odometer(v, list, reads = []) {
   let max = num(v.startKm) || 0;
   for (const e of list) if (e.km != null && e.km > max) max = e.km;
+  for (const r of reads) if (r.km != null && r.km > max) max = r.km;
   return max;
+}
+
+// Wszystkie znane stany licznika: start, wpisy z przebiegiem, ręczne odczyty.
+export function kmPoints(v, list, reads = []) {
+  const pts = [];
+  for (const e of list) if (e.km != null && e.data) pts.push({ data: e.data, km: e.km, src: e.typ, id: e.id });
+  for (const r of reads) if (r.km != null && r.data) pts.push({ data: r.data, km: r.km, src: 'odczyt', id: r.id });
+  if (num(v.startKm) != null) {
+    const first = pts.reduce((m, p) => (!m || p.data < m ? p.data : m), null);
+    const d = v.startData && (!first || v.startData <= first) ? v.startData : (first || v.startData);
+    if (d) pts.push({ data: d, km: num(v.startKm), src: 'start', id: 'start' });
+  }
+  return pts.sort((a, b) => (a.data === b.data ? a.km - b.km : a.data < b.data ? -1 : 1));
 }
 
 export function hasLpg(v) { return v.paliwo === 'benzyna-lpg'; }
@@ -77,6 +91,77 @@ export function lastPrice(list, fuel) {
 
 export function sumPeriod(list, prefix) {
   return list.filter((e) => e.data && e.data.startsWith(prefix)).reduce((a, e) => a + entryTotal(e), 0);
+}
+
+// --- historia przebiegu ---
+const DAY = 86400000;
+const t = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
+const iso = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+// jeden punkt na dzień (najwyższy stan), rosnąco
+function dailyPoints(points) {
+  const by = new Map();
+  for (const p of points) by.set(p.data, Math.max(by.get(p.data) ?? -Infinity, p.km));
+  let max = -Infinity;
+  return [...by.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([data, km]) => { max = Math.max(max, km); return { data, km: max }; });
+}
+
+// stan licznika w danym dniu (liniowo między odczytami); null poza zakresem odczytów
+export function kmAt(points, dateStr) {
+  const pts = dailyPoints(points);
+  if (!pts.length || dateStr < pts[0].data || dateStr > pts[pts.length - 1].data) return null;
+  for (let i = 0; i < pts.length; i++) {
+    if (pts[i].data === dateStr) return { km: pts[i].km, exact: true };
+    if (pts[i].data > dateStr) {
+      const a = pts[i - 1], b = pts[i];
+      const f = (t(dateStr) - t(a.data)) / (t(b.data) - t(a.data));
+      return { km: a.km + (b.km - a.km) * f, exact: false };
+    }
+  }
+  return null;
+}
+
+// Ile km przybyło w każdym z ostatnich `count` miesięcy. approx = część wyliczona między odczytami.
+export function monthlyKm(points, count = 12) {
+  const pts = dailyPoints(points);
+  if (pts.length < 2) return [];
+  const first = pts[0].data, last = pts[pts.length - 1].data;
+  const now = new Date();
+  const out = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const ms = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const me = new Date(now.getFullYear(), now.getMonth() - i + 1, 0);
+    const m = iso(ms.getTime()).slice(0, 7);
+    const prevEnd = iso(ms.getTime() - DAY);
+    const a = prevEnd < first ? first : prevEnd;
+    const b = iso(me.getTime()) > last ? last : iso(me.getTime());
+    if (a > b || b < first || a > last) { out.push({ m, diff: null, approx: false }); continue; }
+    const ka = kmAt(pts, a), kb = kmAt(pts, b);
+    out.push({ m, diff: Math.round(kb.km - ka.km), approx: !(ka.exact && kb.exact) });
+  }
+  return out;
+}
+
+// punkty do wykresu w oknie ostatnich `count` miesięcy: { x: 0..1, km, real }
+export function chartPoints(points, count = 12) {
+  const pts = dailyPoints(points);
+  if (pts.length < 2) return { pts: [], from: null, to: null };
+  const now = new Date();
+  const fromMs = new Date(now.getFullYear(), now.getMonth() - count + 1, 1).getTime();
+  const toMs = Math.max(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), t(pts[pts.length - 1].data));
+  const out = [];
+  const start = kmAt(pts, iso(fromMs));
+  if (start && !start.exact) out.push({ x: 0, km: start.km, real: false });
+  for (const p of pts) if (t(p.data) >= fromMs) out.push({ x: (t(p.data) - fromMs) / (toMs - fromMs), km: p.km, real: true, data: p.data });
+  return { pts: out, from: iso(fromMs), to: iso(toMs) };
+}
+
+export function avgPerMonth(points) {
+  const pts = dailyPoints(points);
+  if (pts.length < 2) return null;
+  const days = (t(pts[pts.length - 1].data) - t(pts[0].data)) / DAY;
+  if (days < 20) return null;
+  return (pts[pts.length - 1].km - pts[0].km) / (days / 30.44);
 }
 
 // --- terminy ---

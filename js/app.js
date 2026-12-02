@@ -1,9 +1,9 @@
 import * as S from './store.js';
 import { icon } from './icons.js';
 import { esc, num, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
-import { entryTotal, odometer, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
+import { entryTotal, odometer, kmPoints, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -56,8 +56,9 @@ function toast(msg) {
 function render() {
   const r = parseRoute();
   window.scrollTo(0, 0);
+  closeSheet();
   $view.classList.remove('form');
-  const views = { start: viewStart, historia: viewHistoria, terminy: viewTerminy, kalkulator: viewKalkulator, ustawienia: viewUstawienia, pojazd: viewPojazd, wpis: viewWpis, termin: viewTermin };
+  const views = { start: viewStart, historia: viewHistoria, terminy: viewTerminy, kalkulator: viewKalkulator, ustawienia: viewUstawienia, pojazd: viewPojazd, wpis: viewWpis, termin: viewTermin, przebieg: viewPrzebieg };
   (views[r.name] || viewStart)(r);
   renderNav(r.name);
 }
@@ -84,26 +85,114 @@ function avatar(v, cls = '') {
   return `<div class="avatar ${cls}">${v && v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', cls ? 34 : 24)}</div>`;
 }
 
-function vehicleHead(v, list, gear = false) {
-  const meta = [v.rok, v.silnik, km(odometer(v, list))].filter(Boolean).join(' · ');
+function readsOf(v) { return S.readings(v.id); }
+function odoOf(v, list = S.entries(v.id)) { return odometer(v, list, readsOf(v)); }
+function ptsOf(v) { return kmPoints(v, S.entries(v.id), readsOf(v)); }
+
+// Nagłówek podstron: nazwa pojazdu jako przycisk zmiany pojazdu
+function vehicleHead(v) {
+  const meta = [v.rok, v.silnik, km(odoOf(v))].filter(Boolean).join(' · ');
   return `<div class="head">
     ${avatar(v)}
-    <div class="head-text"><h1 class="title">${esc(vName(v))}</h1><div class="meta">${esc(meta)}</div></div>
-    ${gear ? `<a class="iconbtn" href="#/ustawienia" data-tab="/ustawienia" aria-label="Ustawienia">${icon('settings', 22)}</a>` : ''}
+    <div class="head-text">
+      <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="title">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 20) : ''}</button>
+      <div class="meta">${esc(meta)}</div>
+    </div>
   </div>`;
 }
 
-function pills(current) {
-  const vs = S.vehicles();
-  if (vs.length < 2) return '';
-  return `<div class="pills" role="tablist">${vs.map((v) => `<button class="pill ${v.id === current.id ? 'on' : ''}" data-veh="${v.id}" role="tab" aria-selected="${v.id === current.id}">${esc(vShort(v))}</button>`).join('')}</div>`;
+// Duży kafel pojazdu na Starcie
+function hero(v) {
+  const pts = ptsOf(v);
+  const last = pts.length ? pts[pts.length - 1].data : null;
+  const meta = [v.rok, v.silnik, S.FUELS[v.paliwo]].filter(Boolean).join(' · ');
+  return `<section class="card hero">
+    <div class="hero-top">
+      <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 22) : ''}</button>
+      <a class="iconbtn" href="#/ustawienia" data-tab="/ustawienia" aria-label="Ustawienia">${icon('settings', 22)}</a>
+    </div>
+    <div class="meta">${esc(meta)}</div>
+    <div class="hero-main">
+      <button class="hero-km" data-go="/przebieg">
+        <span class="hero-label">Przebieg</span>
+        <span class="hero-val">${fmt(odoOf(v))}<small> km</small></span>
+        <span class="hero-sub">${last ? `stan z ${dateLong(last)}` : ''}</span>
+      </button>
+      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 52)}</div>
+    </div>
+    <div class="hero-actions">
+      <button class="btn soft small" id="upd-km">${icon('gauge', 20)}Aktualizuj przebieg</button>
+      <button class="btn light small sq" data-go="/przebieg" aria-label="Historia przebiegu">${icon('chartLine', 22)}</button>
+    </div>
+  </section>`;
 }
 
-function bindPills(onPick) {
-  $view.querySelectorAll('[data-veh]').forEach((b) => b.addEventListener('click', () => {
-    S.setCurrentVehicle(b.dataset.veh);
-    onPick ? onPick(b.dataset.veh) : render();
+// --- arkusz wysuwany od dołu ---
+function closeSheet() {
+  document.querySelectorAll('.sheet-wrap').forEach((w) => w.remove());
+}
+
+function openSheet(html, bind) {
+  closeSheet();
+  const w = document.createElement('div');
+  w.className = 'sheet-wrap';
+  w.innerHTML = `<div class="sheet-bg" data-close></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grip"></div>${html}</div>`;
+  document.body.appendChild(w);
+  requestAnimationFrame(() => w.classList.add('open'));
+  w.querySelector('[data-close]').addEventListener('click', closeSheet);
+  if (bind) bind(w);
+  return w;
+}
+
+function openVehicleSheet(onPick) {
+  const cur = S.currentVehicle();
+  openSheet(`<h2 class="sheet-title">Pojazd</h2>
+    ${S.vehicles().map((v) => `<button class="lrow" data-pick="${v.id}">
+        ${avatar(v)}
+        <span class="etext"><span class="etitle">${esc(vName(v))}</span><br><span class="esub">${esc(km(odoOf(v)))}</span></span>
+        ${cur && v.id === cur.id ? `<span class="chev" style="color:var(--accent)">${icon('check', 22)}</span>` : ''}
+      </button>`).join('')}
+    <button class="lrow" data-addv><span class="ic-l">${icon('plus', 20)}</span><span class="etext"><span class="etitle">Dodaj pojazd</span></span></button>`,
+  (w) => {
+    w.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
+      S.setCurrentVehicle(b.dataset.pick);
+      closeSheet();
+      onPick ? onPick(b.dataset.pick) : render();
+    }));
+    w.querySelector('[data-addv]').addEventListener('click', () => { closeSheet(); go('/pojazd/nowy'); });
+  });
+}
+
+function bindSwitch(onPick) {
+  $view.querySelectorAll('[data-vswitch]').forEach((b) => b.addEventListener('click', () => {
+    if (S.vehicles().length > 1) openVehicleSheet(onPick);
   }));
+}
+
+function openKmSheet(v) {
+  const odo = odoOf(v);
+  openSheet(`<h2 class="sheet-title">Aktualizuj przebieg</h2>
+    <div class="form-body">
+      <div class="grid2">
+        <label class="field">Przebieg (km)<input id="r-km" type="text" inputmode="numeric" placeholder="${fmt(odo)}"></label>
+        <label class="field">Data<input id="r-data" type="date" value="${today()}"></label>
+      </div>
+      <button class="btn" id="r-save">Zapisz</button>
+    </div>`,
+  (w) => {
+    const inp = w.querySelector('#r-km');
+    setTimeout(() => inp.focus(), 250);
+    w.querySelector('#r-save').addEventListener('click', () => {
+      const n = num(inp.value);
+      if (n == null || n <= 0) { toast('Podaj przebieg'); return; }
+      const val = Math.round(n);
+      if (val < odo && !confirm(`To mniej niż ostatni stan (${fmt(odo)} km). Zapisać mimo to?`)) return;
+      S.addReading(v.id, w.querySelector('#r-data').value || today(), val);
+      closeSheet();
+      toast('Zapisano');
+      render();
+    });
+  });
 }
 
 function noVehicle(title) {
@@ -150,7 +239,7 @@ function viewStart() {
   const v = S.currentVehicle();
   if (!v) return noVehicle('Garaż');
   const list = S.entries(v.id);
-  const odo = odometer(v, list);
+  const odo = odoOf(v, list);
   const terms = sortedTerminy(v, odo).slice(0, 4);
 
   const pf = primaryFuel(v);
@@ -167,9 +256,8 @@ function viewStart() {
   const recent = sortEntriesDesc(list).slice(0, 4);
 
   $view.innerHTML = `
-    ${vehicleHead(v, list, true)}
-    ${pills(v)}
-    <div class="stack">
+    <div class="stack" style="padding-top:16px">
+      ${hero(v)}
       <section class="card">
         <div class="card-head"><h2>Terminy</h2><a class="link" href="#/terminy" data-tab="/terminy">Wszystkie</a></div>
         ${terms.length ? terms.map(({ t, i }) => `<div class="trow"><span class="name">${esc(t.nazwa)}</span>${badge(i)}</div>`).join('')
@@ -192,7 +280,8 @@ function viewStart() {
         ${recent.length ? recent.map(entryRow).join('') : `<div class="esub" style="padding:8px 0 4px">Brak wpisów. Dodaj pierwszy przyciskiem +.</div>`}
       </section>
     </div>`;
-  bindPills();
+  bindSwitch();
+  $view.querySelector('#upd-km').addEventListener('click', () => openKmSheet(v));
 }
 
 // ---------- HISTORIA ----------
@@ -217,8 +306,7 @@ function viewHistoria() {
   const f = (id, label) => `<button class="${histFilter === id ? 'on' : ''}" data-f="${id}">${label}</button>`;
 
   $view.innerHTML = `
-    ${vehicleHead(v, list)}
-    ${pills(v)}
+    ${vehicleHead(v)}
     <div class="choice scroll" style="margin-bottom:12px">${f('all', 'Wszystko')}${f('tank', 'Tankowania')}${f('serwis', 'Serwis')}${f('wydatek', 'Wydatki')}</div>
     <div class="summary">
       <span>W ${y}: <b>${zl(Math.round(sumPeriod(list, y)))}</b></span>
@@ -231,7 +319,7 @@ function viewHistoria() {
       return `<div class="month"><span>${cap(MONTHS[Number(mm) - 1] || '')} ${yy || ''}</span><b>${zlx(sum)}</b></div>
         <section class="card" style="padding:6px 18px">${g.items.map(entryRow).join('')}</section>`;
     }).join('') : `<div class="empty">Brak wpisów.</div>`}`;
-  bindPills();
+  bindSwitch();
   $view.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { histFilter = b.dataset.f; render(); }));
 }
 
@@ -249,11 +337,10 @@ function viewTerminy() {
   const v = S.currentVehicle();
   if (!v) return noVehicle('Terminy');
   const list = S.entries(v.id);
-  const odo = odometer(v, list);
+  const odo = odoOf(v, list);
   const terms = sortedTerminy(v, odo);
   $view.innerHTML = `
-    ${vehicleHead(v, list)}
-    ${pills(v)}
+    ${vehicleHead(v)}
     <section class="card" style="padding:6px 18px">
       ${terms.length ? terms.map(({ t, i }) => `<button class="lrow" data-go="/termin/${t.id}">
           <span class="etext"><span class="etitle">${esc(t.nazwa)}</span><br><span class="esub">${esc(terminDesc(t) || 'brak danych')}</span></span>
@@ -262,7 +349,7 @@ function viewTerminy() {
     </section>
     <div style="padding-top:12px"><button class="btn light" style="width:100%" data-go="/termin/nowy">${icon('plus', 20)}Dodaj termin</button></div>
     <p class="hint">Termin przestawia się sam, gdy przy wpisie serwisu lub wydatku wybierzesz „Przestaw termin”.</p>`;
-  bindPills();
+  bindSwitch();
 }
 
 function viewTermin(r) {
@@ -342,7 +429,7 @@ function viewKalkulator() {
   if (v && kalk.vehId !== v.id) kalkPrefill(v);
   $view.innerHTML = `
     <h1 class="sec-title" style="padding-top:22px">${icon('route', 22)}Koszt podróży</h1>
-    ${v ? `<div style="padding-top:8px">${pills(v)}</div>` : '<div style="height:12px"></div>'}
+    ${v ? `<button class="vpick" data-vswitch>Dane z: <b>${esc(vName(v))}</b>${S.vehicles().length > 1 ? icon('chevronDown', 18) : ''}</button>` : '<div style="height:12px"></div>'}
     <div class="stack">
       <div class="result">
         <div><div class="rl">Koszt paliwa</div><div class="rv" id="k-koszt">—</div></div>
@@ -383,8 +470,76 @@ function viewKalkulator() {
     e.currentTarget.setAttribute('aria-pressed', kalk.tam);
     upd();
   });
-  bindPills((id) => { kalkPrefill(S.vehicle(id)); render(); });
+  bindSwitch((id) => { kalkPrefill(S.vehicle(id)); render(); });
   upd();
+}
+
+// ---------- PRZEBIEG ----------
+const MSHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
+const SRC = { odczyt: 'Aktualizacja', tank: 'Tankowanie', serwis: 'Serwis', wydatek: 'Wydatek', start: 'Stan początkowy' };
+
+function kmChart(points) {
+  const c = chartPoints(points, 12);
+  if (c.pts.length < 2) return `<div class="empty" style="padding:28px 8px">Wykres pojawi się po drugim odczycie przebiegu.</div>`;
+  const W = 340, H = 180, pl = 4, pr = 4, pt = 22, pb = 26;
+  let lo = Math.min(...c.pts.map((p) => p.km)), hi = Math.max(...c.pts.map((p) => p.km));
+  if (hi - lo < 200) { lo -= 100; hi += 100; }
+  const padY = (hi - lo) * 0.08; lo -= padY; hi += padY;
+  const X = (f) => pl + f * (W - pl - pr);
+  const Y = (k) => pt + (1 - (k - lo) / (hi - lo)) * (H - pt - pb);
+  const line = c.pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.x).toFixed(1)},${Y(p.km).toFixed(1)}`).join(' ');
+  const area = `${line} L${X(c.pts[c.pts.length - 1].x).toFixed(1)},${H - pb} L${X(c.pts[0].x).toFixed(1)},${H - pb} Z`;
+  const fromMs = new Date(c.from).getTime(), toMs = new Date(c.to).getTime();
+  const [fy, fm] = c.from.split('-').map(Number);
+  const ticks = [];
+  for (let i = 0; i < 12; i += 1) {
+    const d = new Date(fy, fm - 1 + i, 1);
+    const f = (d.getTime() - fromMs) / (toMs - fromMs);
+    if (f >= 0 && f <= 1 && i % 2 === 0) ticks.push(`<text x="${X(f).toFixed(1)}" y="${H - 8}" class="ax">${MSHORT[d.getMonth()]}</text><line x1="${X(f).toFixed(1)}" x2="${X(f).toFixed(1)}" y1="${pt}" y2="${H - pb}" class="gl"/>`);
+  }
+  const grid = [hi - padY, (hi + lo) / 2, lo + padY].map((k) => `<line x1="${pl}" x2="${W - pr}" y1="${Y(k).toFixed(1)}" y2="${Y(k).toFixed(1)}" class="gl"/><text x="${pl + 2}" y="${(Y(k) - 5).toFixed(1)}" class="ay">${fmt(Math.round(k / 100) * 100)}</text>`).join('');
+  const dots = c.pts.filter((p) => p.real).map((p) => `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.km).toFixed(1)}" r="3.5" class="dot"/>`).join('');
+  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Przebieg w ostatnich 12 miesiącach">
+    ${grid}${ticks.join('')}<path d="${area}" class="area"/><path d="${line}" class="ln"/>${dots}</svg>`;
+}
+
+function viewPrzebieg() {
+  const v = S.currentVehicle();
+  if (!v) return back();
+  const pts = ptsOf(v);
+  const months = monthlyKm(pts, 12).filter((m) => m.diff != null).reverse();
+  const avg = avgPerMonth(pts);
+  const rows = pts.slice().reverse().slice(0, 40);
+  $view.innerHTML = `
+    <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
+      <h1 class="title">Przebieg</h1>
+      ${S.vehicles().length > 1 ? `<button class="vpick small" data-vswitch>${esc(vShort(v))}${icon('chevronDown', 18)}</button>` : `<span class="meta">${esc(vShort(v))}</span>`}</div>
+    <div class="stack">
+      <section class="card">
+        <div class="hero-label">Obecnie</div>
+        <div class="hero-val">${fmt(odoOf(v))}<small> km</small></div>
+        ${avg != null ? `<div class="meta">Średnio ${fmt(Math.round(avg / 10) * 10)} km miesięcznie</div>` : ''}
+        <div style="margin-top:12px">${kmChart(pts)}</div>
+        <button class="btn soft small" id="upd-km" style="width:100%;margin-top:8px">${icon('gauge', 20)}Aktualizuj przebieg</button>
+      </section>
+      ${months.length ? `<section class="card" style="padding:10px 18px">
+        <div class="card-head" style="padding-top:4px"><h2>Przejechane</h2></div>
+        ${months.map((m) => { const [y, mm] = m.m.split('-'); return `<div class="trow"><span class="name">${cap(MONTHS[Number(mm) - 1])} ${y}</span><span class="eamt">${m.approx ? '≈ ' : ''}${fmt(m.diff)} km</span></div>`; }).join('')}
+        <p class="hint" style="padding:6px 0 4px">≈ – rozłożone między odczytami. Im częściej aktualizujesz, tym dokładniej.</p>
+      </section>` : ''}
+      <section class="card" style="padding:10px 18px">
+        <div class="card-head" style="padding-top:4px"><h2>Odczyty</h2></div>
+        ${rows.length ? rows.map((p) => `<div class="lrow">
+            <span class="etext"><span class="etitle">${fmt(p.km)} km</span><br><span class="esub">${dateLong(p.data)} · ${SRC[p.src] || ''}</span></span>
+            ${p.src === 'odczyt' ? `<button class="iconbtn" data-delr="${p.id}" aria-label="Usuń odczyt">${icon('x', 18)}</button>` : ''}
+          </div>`).join('') : `<div class="esub" style="padding:8px 0">Brak odczytów.</div>`}
+      </section>
+    </div>`;
+  bindSwitch();
+  $view.querySelector('#upd-km').addEventListener('click', () => openKmSheet(v));
+  $view.querySelectorAll('[data-delr]').forEach((b) => b.addEventListener('click', () => {
+    if (confirm('Usunąć ten odczyt?')) { S.deleteReading(b.dataset.delr); render(); }
+  }));
 }
 
 // ---------- USTAWIENIA ----------
@@ -468,7 +623,7 @@ function resizeImage(fileObj, max = 256) {
 
 function viewPojazd(r) {
   const isNew = r.a === 'nowy';
-  const src = isNew ? { id: S.uid(), marka: '', model: '', rok: '', silnik: '', paliwo: 'benzyna', startKm: null, lpgOdKm: null, obrazek: null, terminy: S.defaultTerminy() } : S.vehicle(r.a);
+  const src = isNew ? { id: S.uid(), marka: '', model: '', rok: '', silnik: '', paliwo: 'benzyna', startKm: null, startData: today(), lpgOdKm: null, obrazek: null, terminy: S.defaultTerminy() } : S.vehicle(r.a);
   if (!src) return back();
   const v = { ...src, terminy: src.terminy.slice() };
   $view.classList.add('form');
@@ -588,7 +743,7 @@ function viewWpis(r) {
   const draw = () => {
     const v = S.vehicle(e.vehicleId);
     const list = S.entries(v.id).filter((x) => x.id !== e.id);
-    const odo = odometer(v, list);
+    const odo = odometer(v, list, readsOf(v));
     const tab = (t, l) => `<button class="${e.typ === t ? 'on' : ''}" data-typ="${t}">${l}</button>`;
     const kmField = (opt) => `<label class="field">Przebieg (km)<input id="w-km" type="text" inputmode="numeric" value="${e.km ?? ''}" placeholder="${opt ? 'opcjonalnie' : fmt(odo)}"></label>`;
     const dateField = `<label class="field">Data<input id="w-data" type="date" value="${e.data}"></label>`;
@@ -649,8 +804,8 @@ function viewWpis(r) {
 
     $view.innerHTML = `
       <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
-        <h1 class="title">${isNew ? 'Nowy wpis' : 'Edycja wpisu'}</h1><span class="meta">${esc(vShort(v))}</span></div>
-      ${isNew ? pills(v) : ''}
+        <h1 class="title">${isNew ? 'Nowy wpis' : 'Edycja wpisu'}</h1>
+        ${isNew && S.vehicles().length > 1 ? `<button class="vpick small" data-vswitch>${esc(vShort(v))}${icon('chevronDown', 18)}</button>` : `<span class="meta">${esc(vShort(v))}</span>`}</div>
       ${isNew ? `<div class="seg">${tab('tank', 'Tankowanie')}${tab('serwis', 'Serwis')}${tab('wydatek', 'Wydatek')}</div>` : ''}
       <div class="form-body">${body}</div>
       <div class="actions"><div class="actions-in">
@@ -668,9 +823,8 @@ function viewWpis(r) {
 
   const bind = (v) => {
     $view.querySelectorAll('[data-typ]').forEach((b) => b.addEventListener('click', () => { e.typ = b.dataset.typ; if (!terminTouched) e.terminId = matchTermin(v, e.co); draw(); }));
-    $view.querySelectorAll('[data-veh]').forEach((b) => b.addEventListener('click', () => {
-      S.setCurrentVehicle(b.dataset.veh);
-      e.vehicleId = b.dataset.veh;
+    bindSwitch((id) => {
+      e.vehicleId = id;
       const nv = S.vehicle(e.vehicleId);
       e.paliwo = primaryFuel(nv);
       const p = lastPrice(S.entries(nv.id), e.paliwo);
@@ -678,7 +832,7 @@ function viewWpis(r) {
       e.terminId = terminTouched ? null : matchTermin(nv, e.co);
       terminTouched = false;
       draw();
-    }));
+    });
     $view.querySelectorAll('[data-paliwo]').forEach((b) => b.addEventListener('click', () => {
       e.paliwo = b.dataset.paliwo;
       const p = lastPrice(S.entries(v.id), e.paliwo);

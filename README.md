@@ -6,6 +6,9 @@ Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają *
 ## Co potrafi
 
 - **Pojazdy** – marka, model, rok, silnik, paliwo (w tym Benzyna + LPG), obrazek (np. logo marki z telefonu).
+  Zmiana pojazdu: dotknij jego nazwy u góry ekranu.
+- **Przebieg** – szybka aktualizacja ze Startu i wykres z ostatnich 12 miesięcy z podziałem na miesiące.
+  Liczą się też kilometry wpisane przy tankowaniach i serwisie.
 - **Tankowania** – litry, cena, kwota (liczy się sama), „do pełna” i „poprzednie niezapisane”.
   Spalanie liczone od pełnego do pełnego baku; przy LPG osobno dla gazu i benzyny.
 - **Serwis** – czego dotyczy, części (pozycje z cenami), robocizna, warsztat albo „zrobione samemu”.

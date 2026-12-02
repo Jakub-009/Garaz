@@ -10,7 +10,7 @@ export const FUELS = {
 };
 
 function empty() {
-  return { schema: SCHEMA, vehicles: [], entries: [], settings: { currentVehicle: null, lastExport: null } };
+  return { schema: SCHEMA, vehicles: [], entries: [], readings: [], settings: { currentVehicle: null, lastExport: null } };
 }
 
 export function uid() {
@@ -24,6 +24,7 @@ function normalize(d) {
     schema: SCHEMA,
     vehicles: Array.isArray(d.vehicles) ? d.vehicles.map((v) => ({ terminy: [], ...v, terminy: Array.isArray(v.terminy) ? v.terminy : [] })) : [],
     entries: Array.isArray(d.entries) ? d.entries : [],
+    readings: Array.isArray(d.readings) ? d.readings : [],
     settings: { ...base.settings, ...(d.settings || {}) }
   };
 }
@@ -96,6 +97,7 @@ export function upsertVehicle(v) {
 export function deleteVehicle(id) {
   data.vehicles = data.vehicles.filter((v) => v.id !== id);
   data.entries = data.entries.filter((e) => e.vehicleId !== id);
+  data.readings = data.readings.filter((r) => r.vehicleId !== id);
   if (data.settings.currentVehicle === id) data.settings.currentVehicle = data.vehicles[0]?.id || null;
   save();
 }
@@ -144,5 +146,20 @@ export function deleteTermin(vehicleId, id) {
   if (!v) return;
   v.terminy = v.terminy.filter((t) => t.id !== id);
   data.entries.forEach((e) => { if (e.vehicleId === vehicleId && e.terminId === id) e.terminId = null; });
+  save();
+}
+
+// --- odczyty przebiegu ---
+export function readings(vehicleId) {
+  return data.readings.filter((r) => r.vehicleId === vehicleId);
+}
+
+export function addReading(vehicleId, dataStr, kmVal) {
+  data.readings.push({ id: uid(), vehicleId, data: dataStr, km: kmVal });
+  save();
+}
+
+export function deleteReading(id) {
+  data.readings = data.readings.filter((r) => r.id !== id);
   save();
 }
