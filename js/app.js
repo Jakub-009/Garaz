@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { esc, num, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
 import { entryTotal, odometer, kmPoints, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -102,28 +102,32 @@ function vehicleHead(v) {
 }
 
 // Duży kafel pojazdu na Starcie
+function appBar() {
+  const d = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
+  return `<header class="appbar">
+    <div class="appbar-text"><h1>Garaż</h1><p>${esc(cap(d))}</p></div>
+    <a class="iconbtn" href="#/ustawienia" data-tab="/ustawienia" aria-label="Ustawienia aplikacji">${icon('settings', 24)}</a>
+  </header>`;
+}
+
 function hero(v) {
   const pts = ptsOf(v);
   const last = pts.length ? pts[pts.length - 1].data : null;
   const meta = [v.rok, v.silnik, S.FUELS[v.paliwo]].filter(Boolean).join(' · ');
   return `<section class="card hero">
-    <div class="hero-top">
-      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 30)}</div>
-      <div class="head-text">
-        <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 20) : ''}</button>
-        <div class="meta">${esc(meta)}</div>
-      </div>
-      <a class="iconbtn" href="#/ustawienia" data-tab="/ustawienia" aria-label="Ustawienia">${icon('settings', 22)}</a>
-    </div>
+    <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 22) : ''}</button>
+    <div class="meta">${esc(meta)}</div>
     <div class="hero-main">
-      <button class="hero-km" data-go="/przebieg" aria-label="Historia przebiegu">
+      <button class="hero-km" data-go="/przebieg">
+        <span class="hero-label">Przebieg</span>
         <span class="hero-val">${fmt(odoOf(v))}<small> km</small></span>
-        <span class="hero-sub">${last ? `stan z ${dateLong(last)}` : 'przebieg'}</span>
+        <span class="hero-sub">${last ? `stan z ${dateLong(last)}` : ''}</span>
       </button>
-      <div class="hero-actions">
-        <button class="mini" id="upd-km">${icon('pencil', 16)}Aktualizuj</button>
-        <button class="mini sq" data-go="/przebieg" aria-label="Wykres przebiegu">${icon('chartLine', 18)}</button>
-      </div>
+      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 40)}</div>
+    </div>
+    <div class="hero-actions">
+      <button class="btn soft small" id="upd-km">${icon('gauge', 20)}Aktualizuj przebieg</button>
+      <button class="btn light small sq" data-go="/przebieg" aria-label="Historia przebiegu">${icon('chartLine', 22)}</button>
     </div>
   </section>`;
 }
@@ -257,7 +261,8 @@ function viewStart() {
   const recent = sortEntriesDesc(list).slice(0, 4);
 
   $view.innerHTML = `
-    <div class="stack" style="padding-top:16px">
+    ${appBar()}
+    <div class="stack">
       ${hero(v)}
       <section class="card">
         <div class="card-head"><h2>Terminy</h2><a class="link" href="#/terminy" data-tab="/terminy">Wszystkie</a></div>

@@ -22,7 +22,7 @@ Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają *
 
 1. Utwórz nowe repozytorium, np. `garaz`.
 2. Wgraj **zawartość** tego folderu (nie sam folder) do głównego katalogu repozytorium:
-   `index.html`, `manifest.webmanifest`, `sw.js`, `README.md` oraz foldery `css`, `js`, `icons`.
+   `index.html`, `manifest.webmanifest`, `sw.js`, `README.md` oraz foldery `css`, `js`, `icons`, `fonts`.
 3. W repozytorium: **Settings → Pages → Build and deployment → Source: Deploy from a branch**,
    gałąź `main`, folder `/ (root)` → **Save**.
 4. Po minucie–dwóch strona będzie pod adresem `https://<twoj-login>.github.io/garaz/`.
@@ -52,4 +52,5 @@ js/calc.js            spalanie, koszty, terminy
 js/util.js            formatowanie liczb i dat
 js/icons.js           ikony (Lucide, licencja ISC)
 icons/                ikona aplikacji
+fonts/                czcionka Google Sans (licencja OFL, działa offline)
 ```

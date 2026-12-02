@@ -1,6 +1,6 @@
 // Service worker: najpierw sieć (zawsze świeża wersja po aktualizacji na GitHubie),
 // a bez internetu – kopia z pamięci telefonu.
-const CACHE = 'garaz-v2';
+const CACHE = 'garaz-v3';
 const FILES = [
   './',
   './index.html',
@@ -15,7 +15,9 @@ const FILES = [
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
-  './icons/apple-touch-icon.png'
+  './icons/apple-touch-icon.png',
+  './fonts/google-sans-latin-wght-normal.woff2',
+  './fonts/google-sans-latin-ext-wght-normal.woff2'
 ];
 
 self.addEventListener('install', (e) => {
