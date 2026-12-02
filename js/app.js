@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { esc, num, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
 import { entryTotal, odometer, kmPoints, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -108,21 +108,22 @@ function hero(v) {
   const meta = [v.rok, v.silnik, S.FUELS[v.paliwo]].filter(Boolean).join(' · ');
   return `<section class="card hero">
     <div class="hero-top">
-      <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 22) : ''}</button>
+      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 30)}</div>
+      <div class="head-text">
+        <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 20) : ''}</button>
+        <div class="meta">${esc(meta)}</div>
+      </div>
       <a class="iconbtn" href="#/ustawienia" data-tab="/ustawienia" aria-label="Ustawienia">${icon('settings', 22)}</a>
     </div>
-    <div class="meta">${esc(meta)}</div>
     <div class="hero-main">
-      <button class="hero-km" data-go="/przebieg">
-        <span class="hero-label">Przebieg</span>
+      <button class="hero-km" data-go="/przebieg" aria-label="Historia przebiegu">
         <span class="hero-val">${fmt(odoOf(v))}<small> km</small></span>
-        <span class="hero-sub">${last ? `stan z ${dateLong(last)}` : ''}</span>
+        <span class="hero-sub">${last ? `stan z ${dateLong(last)}` : 'przebieg'}</span>
       </button>
-      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 52)}</div>
-    </div>
-    <div class="hero-actions">
-      <button class="btn soft small" id="upd-km">${icon('gauge', 20)}Aktualizuj przebieg</button>
-      <button class="btn light small sq" data-go="/przebieg" aria-label="Historia przebiegu">${icon('chartLine', 22)}</button>
+      <div class="hero-actions">
+        <button class="mini" id="upd-km">${icon('pencil', 16)}Aktualizuj</button>
+        <button class="mini sq" data-go="/przebieg" aria-label="Wykres przebiegu">${icon('chartLine', 18)}</button>
+      </div>
     </div>
   </section>`;
 }
