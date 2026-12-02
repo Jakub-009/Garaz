@@ -1,5 +1,5 @@
 // Obliczenia: przebieg, spalanie, koszty, terminy
-import { num, addMonths, daysBetween, today, fmt, dateLong } from './util.js';
+import { num, priceExpr, addMonths, daysBetween, today, fmt, dateLong } from './util.js';
 
 // Pozycje serwisu (nowy zapis: pozycje; starszy: "co" + części)
 export function servicePositions(e) {
@@ -11,12 +11,13 @@ export function servicePositions(e) {
 }
 
 export function serviceAutoSum(e) {
-  const parts = servicePositions(e).reduce((a, p) => a + (num(p.cena) || 0), 0);
-  return parts + (e.sam ? 0 : (num(e.robocizna) || 0));
+  const parts = servicePositions(e).reduce((a, p) => a + ((priceExpr(p.cena) || {}).value || 0), 0);
+  return parts + (e.typ === 'serwis' && !e.sam ? (num(e.robocizna) || 0) : 0);
 }
 
+// Serwis i wydatek: kwota za całość, a gdy jej brak – suma pozycji (+ robocizna)
 export function entryTotal(e) {
-  if (e.typ === 'serwis') {
+  if (e.typ === 'serwis' || e.typ === 'wydatek') {
     const manual = num(e.kwota);
     return manual ? manual : serviceAutoSum(e);
   }
@@ -195,8 +196,11 @@ export function ownership(v, odo) {
 export function costsSince(v, list, odo) {
   const since = v.zakupData || null;
   const inRange = list.filter((e) => !since || (e.data && e.data >= since));
-  const fuel = inRange.filter((e) => e.typ === 'tank').reduce((a, e) => a + entryTotal(e), 0);
-  const other = inRange.filter((e) => e.typ !== 'tank').reduce((a, e) => a + entryTotal(e), 0);
+  const sumOf = (typ) => inRange.filter((e) => e.typ === typ).reduce((a, e) => a + entryTotal(e), 0);
+  const fuel = sumOf('tank'), service = sumOf('serwis'), expenses = sumOf('wydatek');
+  const other = service + expenses;
+  const days = since ? Math.max(0, daysBetween(since, today())) : 0;
+  const expPerMonth = days >= 28 ? expenses / (days / 30.44) : null;
   const tanks = inRange.filter((e) => e.typ === 'tank').map((e) => e.data).sort();
   const firstTank = tanks[0] || null;
   const fuelGap = !!since && (!firstTank || daysBetween(since, firstTank) > 31);
@@ -204,7 +208,7 @@ export function costsSince(v, list, odo) {
   const kmSince = num(v.zakupKm) != null ? odo - num(v.zakupKm) : null;
   const fuel100 = fuelCostPer100(list);
   const run100 = fuel100 != null && kmSince > 0 ? fuel100 + (other / kmSince) * 100 : null;
-  return { purchase, fuel, other, total: purchase + fuel + other, firstTank, fuelGap, run100 };
+  return { purchase, fuel, service, expenses, expPerMonth, fuel100, total: purchase + fuel + other, firstTank, fuelGap, run100 };
 }
 
 // --- terminy ---

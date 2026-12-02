@@ -283,3 +283,15 @@ a { color: inherit; text-decoration: none; }
 .spark .ln { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; }
 .spark .dot { fill: #fff; stroke: var(--accent); stroke-width: 2; }
 .spark span { font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+/* --- kafelek „Od zakupu” --- */
+.crow { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; padding: 4px 0; }
+.crow .name { font-size: 15px; }
+.crow .cval { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }
+.crow .cval b { font-size: 15px; font-weight: 600; white-space: nowrap; }
+.crow .cval small { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.crow.total { border-top: 1px solid var(--line); margin-top: 4px; }
+.crow.total .name, .crow.total .cval b { font-weight: 650; font-size: 16px; }
+/* --- podpowiedź mnożenia pod ceną pozycji --- */
+.prow .pcalc { grid-column: 2 / 4; font-size: 12px; color: var(--muted); margin-top: -4px; }
+.prow .pcalc:empty { display: none; }

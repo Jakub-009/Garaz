@@ -64,3 +64,17 @@ export function daysBetween(a, b) {
 }
 
 export function cap(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }
+
+// Cena z mnożeniem: „2x85”, „2*85,50”, „3 × 12” → { value, qty, unit }; zwykła liczba → { value }
+export function priceExpr(v) {
+  if (v === null || v === undefined || v === '') return null;
+  if (typeof v === 'number') return isFinite(v) ? { value: v } : null;
+  const s = String(v).replace(/\s/g, '').replace(/,/g, '.');
+  const m = s.match(/^(\d+(?:\.\d+)?)[x×*](\d+(?:\.\d+)?)$/i);
+  if (m) {
+    const qty = parseFloat(m[1]), unit = parseFloat(m[2]);
+    return { value: Math.round(qty * unit * 100) / 100, qty, unit };
+  }
+  const n = num(v);
+  return n == null ? null : { value: n };
+}

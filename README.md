@@ -14,7 +14,8 @@ Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają *
   Spalanie liczone od pełnego do pełnego baku; przy LPG osobno dla gazu i benzyny.
 - **Serwis** – lista pozycji („co zrobiono”, ceny opcjonalne), robocizna, warsztat albo „zrobione samemu”,
   albo sama kwota za całość z faktury. Jeden wpis może przestawić kilka terminów naraz.
-- **Wydatki** – np. OC, myjnia, parking.
+- **Wydatki** – ten sam układ co serwis (kilka pozycji, kwota za całość) plus „Gdzie”, np. OC, myjnia, parking.
+- **Cena pozycji** może zawierać mnożenie: `2x85` zapisze 170 zł i zapamięta 2 × 85 zł.
 - **Terminy** – przegląd, OC, olej i własne: co X km i/lub co Y miesięcy, albo stała data.
   Wpis serwisu/wydatku może od razu przestawić termin.
 - **Kalkulatory** – koszt podróży i rzeczywiste spalanie.
