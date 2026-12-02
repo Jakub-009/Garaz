@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { esc, num, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
 import { entryTotal, odometer, kmPoints, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.2.0';
+const VERSION = '1.2.1';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -110,24 +110,57 @@ function appBar() {
   </header>`;
 }
 
+function sparkline(pts) {
+  const c = chartPoints(pts, 12);
+  if (c.pts.length < 2) return '';
+  const W = 112, H = 52, p = 4;
+  let lo = Math.min(...c.pts.map((x) => x.km)), hi = Math.max(...c.pts.map((x) => x.km));
+  if (hi === lo) { lo -= 1; hi += 1; }
+  const x0 = c.pts[0].x, x1 = c.pts[c.pts.length - 1].x || 1;
+  const X = (f) => p + ((f - x0) / ((x1 - x0) || 1)) * (W - 2 * p);
+  const Y = (k) => p + (1 - (k - lo) / (hi - lo)) * (H - 2 * p - 2);
+  const line = c.pts.map((q, i) => `${i ? 'L' : 'M'}${X(q.x).toFixed(1)},${Y(q.km).toFixed(1)}`).join(' ');
+  const first = c.pts[0], last = c.pts[c.pts.length - 1];
+  const gain = Math.round(last.km - first.km);
+  let since = '12 mies.';
+  if (first.x > 0.02 && first.data) {
+    const [y, m] = first.data.split('-').map(Number);
+    since = `od ${MSHORT[m - 1]} ${y}`;
+  }
+  return `<button class="spark" data-go="/przebieg" aria-label="Historia przebiegu">
+    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+      <path d="${line} L${X(last.x).toFixed(1)},${H - 2} L${X(first.x).toFixed(1)},${H - 2} Z" class="area"/>
+      <path d="${line}" class="ln"/>
+      <circle cx="${X(last.x).toFixed(1)}" cy="${Y(last.km).toFixed(1)}" r="3.5" class="dot"/>
+    </svg>
+    <span>+${fmt(gain)} km / ${since}</span>
+  </button>`;
+}
+
 function hero(v) {
   const pts = ptsOf(v);
   const last = pts.length ? pts[pts.length - 1].data : null;
   const meta = [v.rok, v.silnik, S.FUELS[v.paliwo]].filter(Boolean).join(' · ');
+  const spark = sparkline(pts);
   return `<section class="card hero">
-    <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 22) : ''}</button>
-    <div class="meta">${esc(meta)}</div>
+    <div class="hero-top">
+      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 32)}</div>
+      <div class="head-text">
+        <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 22) : ''}</button>
+        <div class="meta">${esc(meta)}</div>
+      </div>
+    </div>
     <div class="hero-main">
       <button class="hero-km" data-go="/przebieg">
         <span class="hero-label">Przebieg</span>
         <span class="hero-val">${fmt(odoOf(v))}<small> km</small></span>
         <span class="hero-sub">${last ? `stan z ${dateLong(last)}` : ''}</span>
       </button>
-      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 40)}</div>
+      ${spark}
     </div>
     <div class="hero-actions">
       <button class="btn soft small" id="upd-km">${icon('gauge', 20)}Aktualizuj przebieg</button>
-      <button class="btn light small sq" data-go="/przebieg" aria-label="Historia przebiegu">${icon('chartLine', 22)}</button>
+      ${spark ? '' : `<button class="btn light small sq" data-go="/przebieg" aria-label="Historia przebiegu">${icon('chartLine', 22)}</button>`}
     </div>
   </section>`;
 }
