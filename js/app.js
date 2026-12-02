@@ -1,9 +1,9 @@
 import * as S from './store.js';
 import { icon } from './icons.js';
 import { esc, num, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
-import { entryTotal, odometer, kmPoints, ownership, costsSince, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
+import { entryTotal, servicePositions, odometer, kmPoints, ownership, costsSince, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -187,7 +187,7 @@ function openVehicleSheet(onPick) {
   openSheet(`<h2 class="sheet-title">Pojazd</h2>
     ${S.vehicles().map((v) => `<button class="lrow" data-pick="${v.id}">
         ${avatar(v)}
-        <span class="etext"><span class="etitle">${esc(vName(v))}</span><br><span class="esub">${esc(km(odoOf(v)))}</span></span>
+        <span class="etext"><span class="etitle">${esc(vName(v))}</span><span class="esub">${esc(km(odoOf(v)))}</span></span>
         ${cur && v.id === cur.id ? `<span class="chev" style="color:var(--accent)">${icon('check', 22)}</span>` : ''}
       </button>`).join('')}
     <button class="lrow" data-addv><span class="ic-l">${icon('plus', 20)}</span><span class="etext"><span class="etitle">Dodaj pojazd</span></span></button>`,
@@ -247,7 +247,13 @@ function sortEntriesDesc(list) {
 
 function entryTitle(e) {
   if (e.typ === 'tank') return e.paliwo === 'lpg' ? 'Tankowanie LPG' : 'Tankowanie';
-  return e.co || (e.typ === 'serwis' ? 'Serwis' : 'Wydatek');
+  if (e.typ === 'serwis') {
+    const names = servicePositions(e).map((p) => (p.nazwa || '').trim()).filter(Boolean);
+    if (!names.length) return 'Serwis';
+    const more = names.length - 1;
+    return more ? `${names[0]} i ${more} ${plural(more, 'inna', 'inne', 'innych')}` : names[0];
+  }
+  return e.co || 'Wydatek';
 }
 
 function entryRow(e) {
@@ -258,7 +264,7 @@ function entryRow(e) {
   if (e.km != null) sub.push(km(e.km));
   return `<button class="erow" data-go="/wpis/${e.id}">
     <span class="eico">${icon(ic, 18)}</span>
-    <span class="etext"><span class="etitle">${esc(entryTitle(e))}</span><br><span class="esub">${esc(sub.filter(Boolean).join(' · '))}</span></span>
+    <span class="etext"><span class="etitle">${esc(entryTitle(e))}</span><span class="esub">${esc(sub.filter(Boolean).join(' · '))}</span></span>
     <span class="eamt">${zlx(entryTotal(e))}</span>
   </button>`;
 }
@@ -415,7 +421,7 @@ function viewTerminy() {
     ${vehicleHead(v)}
     <section class="card" style="padding:6px 18px">
       ${terms.length ? terms.map(({ t, i }) => `<button class="lrow" data-go="/termin/${t.id}">
-          <span class="etext"><span class="etitle">${esc(t.nazwa)}</span><br><span class="esub">${esc(terminDesc(t) || 'brak danych')}</span></span>
+          <span class="etext"><span class="etitle">${esc(t.nazwa)}</span><span class="esub">${esc(terminDesc(t) || 'brak danych')}</span></span>
           ${badge(i)}
         </button>`).join('') : `<div class="empty">Brak terminów.</div>`}
     </section>
@@ -609,7 +615,7 @@ function viewPrzebieg() {
       <section class="card" style="padding:10px 18px">
         <div class="card-head" style="padding-top:4px"><h2>Odczyty</h2></div>
         ${rows.length ? rows.map((p) => `<div class="lrow">
-            <span class="etext"><span class="etitle">${fmt(p.km)} km</span><br><span class="esub">${dateLong(p.data)} · ${SRC[p.src] || ''}</span></span>
+            <span class="etext"><span class="etitle">${fmt(p.km)} km</span><span class="esub">${dateLong(p.data)} · ${SRC[p.src] || ''}</span></span>
             ${p.src === 'odczyt' ? `<button class="iconbtn" data-delr="${p.id}" aria-label="Usuń odczyt">${icon('x', 18)}</button>` : ''}
           </div>`).join('') : `<div class="esub" style="padding:8px 0">Brak odczytów.</div>`}
       </section>
@@ -632,7 +638,7 @@ function viewUstawienia() {
         <div class="card-head"><h2>Pojazdy</h2></div>
         ${vs.map((v) => `<button class="lrow" data-go="/pojazd/${v.id}">
             ${avatar(v)}
-            <span class="etext"><span class="etitle">${esc(vName(v))}</span><br><span class="esub">${esc([v.rok, v.silnik, S.FUELS[v.paliwo]].filter(Boolean).join(' · '))}</span></span>
+            <span class="etext"><span class="etitle">${esc(vName(v))}</span><span class="esub">${esc([v.rok, v.silnik, S.FUELS[v.paliwo]].filter(Boolean).join(' · '))}</span></span>
             <span class="chev">${icon('chevronRight', 20)}</span>
           </button>`).join('')}
         <button class="lrow" data-go="/pojazd/nowy"><span class="ic-l">${icon('plus', 20)}</span><span class="etext"><span class="etitle">Dodaj pojazd</span></span></button>
@@ -640,8 +646,8 @@ function viewUstawienia() {
       <section class="card" style="padding:12px 18px">
         <div class="card-head"><h2>Kopia danych</h2></div>
         <div class="esub" style="padding-bottom:6px">Dane są zapisane tylko w tym telefonie. ${last ? `Ostatnia kopia: ${dateLong(last.slice(0, 10))}.` : 'Kopii jeszcze nie było.'}</div>
-        <button class="lrow" id="exp"><span class="ic-l">${icon('download', 20)}</span><span class="etext"><span class="etitle">Zapisz kopię</span><br><span class="esub">Plik .json do schowania w chmurze lub na komputerze</span></span></button>
-        <button class="lrow" id="imp"><span class="ic-l">${icon('upload', 20)}</span><span class="etext"><span class="etitle">Wczytaj kopię</span><br><span class="esub">Zastępuje obecne dane</span></span></button>
+        <button class="lrow" id="exp"><span class="ic-l">${icon('download', 20)}</span><span class="etext"><span class="etitle">Zapisz kopię</span><span class="esub">Plik .json do schowania w chmurze lub na komputerze</span></span></button>
+        <button class="lrow" id="imp"><span class="ic-l">${icon('upload', 20)}</span><span class="etext"><span class="etitle">Wczytaj kopię</span><span class="esub">Zastępuje obecne dane</span></span></button>
         <input type="file" id="impfile" accept="application/json,.json" hidden>
       </section>
       <p class="hint" style="text-align:center">Garaż ${VERSION}</p>
@@ -778,31 +784,45 @@ function viewPojazd(r) {
 }
 
 // ---------- WPIS ----------
-function coHistory(typ) {
+function textHistory(typ) {
   const seen = new Map();
   for (const e of sortEntriesDesc(S.db().entries)) {
-    if (e.typ === typ && e.co && !seen.has(e.co.toLowerCase())) seen.set(e.co.toLowerCase(), e.co);
+    if (e.typ !== typ) continue;
+    const names = typ === 'serwis' ? servicePositions(e).map((p) => p.nazwa) : [e.co];
+    for (const n of names) {
+      const t = (n || '').trim();
+      if (t && !seen.has(t.toLowerCase())) seen.set(t.toLowerCase(), t);
+    }
   }
   return [...seen.values()];
 }
 
-function suggestions(typ) {
-  const def = typ === 'serwis' ? ['Olej i filtry', 'Opony', 'Hamulce', 'Przegląd', 'Akumulator'] : ['OC', 'Myjnia', 'Parking', 'Akcesoria', 'Autostrada'];
-  const h = coHistory(typ);
-  const out = [...h];
-  for (const d of def) if (out.length < 6 && !out.some((x) => x.toLowerCase() === d.toLowerCase())) out.push(d);
+// Podpowiedzi: ostatnio używane (krótkie) + stałe, bez tych, które już są na liście
+function suggestions(typ, exclude = []) {
+  const def = typ === 'serwis' ? ['Wymiana oleju', 'Filtr oleju', 'Filtr powietrza', 'Opony', 'Hamulce', 'Przegląd'] : ['OC', 'Myjnia', 'Parking', 'Akcesoria', 'Autostrada'];
+  const ex = new Set(exclude.map((x) => (x || '').trim().toLowerCase()).filter(Boolean));
+  const out = [];
+  const add = (x) => { const k = x.toLowerCase(); if (!ex.has(k) && !out.some((y) => y.toLowerCase() === k)) out.push(x); };
+  textHistory(typ).filter((x) => x.length <= 32).slice(0, 4).forEach(add);
+  for (const d of def) if (out.length < 6) add(d);
   return out.slice(0, 6);
 }
 
 function workshops() {
-  return [...new Set(S.db().entries.filter((e) => e.warsztat).map((e) => e.warsztat))];
+  return [...new Set(sortEntriesDesc(S.db().entries).filter((e) => e.warsztat).map((e) => e.warsztat))].slice(0, 4);
 }
 
-function matchTermin(v, co) {
-  if (!co) return null;
-  const c = co.toLowerCase();
-  const t = v.terminy.find((t) => { const n = t.nazwa.toLowerCase(); return n && (c.includes(n) || n.includes(c)); });
-  return t ? t.id : null;
+// Dopasowanie terminu do opisu z uwzględnieniem odmiany: „Płyn hamulcowy” ↔ „wymiana płynu hamulcowego”
+function matchTermins(v, texts) {
+  const words = (s) => (s || '').toLowerCase().split(/[^a-ząćęłńóśźż0-9]+/).filter(Boolean);
+  const ts = texts.map(words).filter((w) => w.length);
+  return v.terminy.filter((t) => {
+    const tw = words(t.nazwa);
+    if (!tw.length) return false;
+    return ts.some((w) => tw.every((x) => (x.length < 4
+      ? w.includes(x)
+      : w.some((y) => y.startsWith(x.slice(0, Math.max(4, x.length - 2)))))));
+  }).map((t) => t.id);
 }
 
 function viewWpis(r) {
@@ -813,7 +833,7 @@ function viewWpis(r) {
     if (!v0) return noVehicle('Nowy wpis');
     e = { id: S.uid(), vehicleId: v0.id, typ: r.b && ['tank', 'serwis', 'wydatek'].includes(r.b) ? r.b : 'tank', data: today(), km: null,
       paliwo: primaryFuel(v0), litry: '', cena: '', kwota: '', pelna: true, pominiete: false,
-      co: '', czesci: [{ nazwa: '', cena: '' }], sam: false, warsztat: '', robocizna: '', terminId: null, notatka: '' };
+      co: '', pozycje: [{ nazwa: '', cena: '' }], sam: false, warsztat: '', robocizna: '', kwotaS: '', terminIds: [], notatka: '' };
     const p = lastPrice(S.entries(v0.id), e.paliwo);
     if (p != null) e.cena = inputNum(p);
   } else {
@@ -821,12 +841,18 @@ function viewWpis(r) {
     if (!src) return back();
     e = JSON.parse(JSON.stringify(src));
     ['litry', 'cena', 'kwota', 'robocizna'].forEach((k) => { if (typeof e[k] === 'number') e[k] = inputNum(e[k]); });
-    e.czesci = (e.czesci || []).map((p) => ({ nazwa: p.nazwa, cena: typeof p.cena === 'number' ? inputNum(p.cena) : p.cena }));
-    if (!e.czesci.length) e.czesci = [{ nazwa: '', cena: '' }];
+    e.pozycje = servicePositions(src).map((p) => ({ nazwa: p.nazwa || '', cena: typeof p.cena === 'number' && p.cena ? inputNum(p.cena) : (p.cena || '') }));
+    if (!e.pozycje.length) e.pozycje = [{ nazwa: '', cena: '' }];
+    e.kwotaS = e.typ === 'serwis' && num(src.kwota) ? inputNum(num(src.kwota)) : '';
+    e.terminIds = Array.isArray(src.terminIds) ? src.terminIds.slice() : (src.terminId ? [src.terminId] : []);
+    if (e.typ === 'serwis') e.co = '';
   }
-  let terminTouched = !isNew || !!e.terminId;
+  let terminTouched = !isNew;
   let lastMoney = isNew ? 'cena' : 'kwota';
   $view.classList.add('form');
+
+  const texts = () => (e.typ === 'serwis' ? e.pozycje.map((p) => p.nazwa) : [e.co]);
+  const autoTermins = (v) => { if (!terminTouched) e.terminIds = matchTermins(v, texts()); };
 
   const draw = () => {
     const v = S.vehicle(e.vehicleId);
@@ -835,13 +861,9 @@ function viewWpis(r) {
     const tab = (t, l) => `<button class="${e.typ === t ? 'on' : ''}" data-typ="${t}">${l}</button>`;
     const kmField = (opt) => `<label class="field">Przebieg (km)<input id="w-km" type="text" inputmode="numeric" value="${e.km ?? ''}" placeholder="${opt ? 'opcjonalnie' : fmt(odo)}"></label>`;
     const dateField = `<label class="field">Data<input id="w-data" type="date" value="${e.data}"></label>`;
-    const coField = () => `<div class="field">Czego dotyczy
-        <input id="w-co" type="text" value="${esc(e.co)}" list="w-co-list" autocomplete="off">
-        <datalist id="w-co-list">${coHistory(e.typ).map((h) => `<option value="${esc(h)}">`).join('')}</datalist>
-      </div>
-      <div class="chips">${suggestions(e.typ).map((s) => `<button class="chip" data-co="${esc(s)}">${esc(s)}</button>`).join('')}</div>`;
-    const terminSel = () => v.terminy.length ? `<label class="field">Przestaw termin
-        <select id="w-termin"><option value="">— nie —</option>${v.terminy.map((t) => `<option value="${t.id}" ${e.terminId === t.id ? 'selected' : ''}>${esc(t.nazwa)}</option>`).join('')}</select></label>` : '';
+    const chips = (items, attr) => items.length ? `<div class="chips">${items.map((s) => `<button type="button" class="chip" ${attr}="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '';
+    const terminChoice = () => v.terminy.length ? `<div class="field">Przestaw termin
+        <div class="choice">${v.terminy.map((t) => `<button type="button" class="${e.terminIds.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" aria-pressed="${e.terminIds.includes(t.id)}">${esc(t.nazwa)}</button>`).join('')}</div></div>` : '';
     const note = `<label class="field">Notatka<input id="w-note" type="text" value="${esc(e.notatka || '')}" placeholder="opcjonalnie"></label>`;
     const sw = (id, on, label, hint) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" id="${id}"><span class="st"><span class="sl">${label}</span>${hint ? `<span class="sh">${hint}</span>` : ''}</span><span class="track"></span></button>`;
 
@@ -863,30 +885,34 @@ function viewWpis(r) {
         ${note}`;
     } else if (e.typ === 'serwis') {
       body = `
-        ${coField()}
-        <div class="grid2">${dateField}${kmField(false)}</div>
-        <div class="parts"><div class="ph">Części</div>
-          ${e.czesci.map((p, i) => `<div class="prow">
-              <input data-pn="${i}" type="text" value="${esc(p.nazwa)}" placeholder="nazwa" aria-label="Nazwa części">
-              <input data-pc="${i}" type="text" inputmode="decimal" value="${esc(p.cena)}" placeholder="zł" aria-label="Cena części">
-              <button class="iconbtn" data-prm="${i}" aria-label="Usuń część">${icon('x', 18)}</button>
+        <div class="parts"><div class="ph">Co zrobiono</div>
+          ${e.pozycje.map((p, i) => `<div class="prow">
+              <textarea data-pn="${i}" rows="1" placeholder="np. wymiana oleju" aria-label="Pozycja">${esc(p.nazwa)}</textarea>
+              <input data-pc="${i}" type="text" inputmode="decimal" value="${esc(p.cena)}" placeholder="zł" aria-label="Cena pozycji">
+              <button type="button" class="iconbtn" data-prm="${i}" aria-label="Usuń pozycję">${icon('x', 18)}</button>
             </div>`).join('')}
-          <button class="addpart" id="w-addpart">${icon('plus', 18)}Dodaj część</button>
+          <button type="button" class="addpart" id="w-addpart">${icon('plus', 18)}Dodaj pozycję</button>
         </div>
+        ${chips(suggestions('serwis', e.pozycje.map((p) => p.nazwa)), 'data-sug')}
+        <div class="grid2">${dateField}${kmField(false)}</div>
         <div class="switches">${sw('w-sam', e.sam, 'Zrobione samemu')}</div>
         ${e.sam ? '' : `<div class="grid2" style="grid-template-columns:minmax(0,1.5fr) minmax(0,1fr)">
-          <label class="field">Warsztat<input id="w-warsztat" type="text" value="${esc(e.warsztat)}" list="w-ws" autocomplete="off"><datalist id="w-ws">${workshops().map((w) => `<option value="${esc(w)}">`).join('')}</datalist></label>
+          <label class="field">Warsztat<input id="w-warsztat" type="text" value="${esc(e.warsztat)}" autocomplete="off"></label>
           <label class="field">Robocizna<input id="w-rob" type="text" inputmode="decimal" value="${esc(e.robocizna)}" placeholder="zł"></label>
-        </div>`}
+        </div>
+        ${chips(workshops(), 'data-ws')}`}
+        <label class="field">Kwota za całość (zł)<input id="w-razem" type="text" inputmode="decimal" value="${esc(e.kwotaS)}" placeholder="opcjonalnie"></label>
         <div class="sumbox"><span>Razem</span><span class="v" id="w-sum"></span></div>
-        ${terminSel()}
+        <p class="hint" style="margin:-6px 0 0">Ceny pozycji są opcjonalne. Znasz tylko sumę z faktury? Wpisz ją w „Kwota za całość”.</p>
+        ${terminChoice()}
         ${note}`;
     } else {
       body = `
-        ${coField()}
+        <label class="field">Czego dotyczy<input id="w-co" type="text" value="${esc(e.co)}" autocomplete="off"></label>
+        ${chips(suggestions('wydatek', [e.co]), 'data-co')}
         <div class="grid2">${dateField}${kmField(true)}</div>
         <label class="field">Kwota (zł)<input id="w-kwota" type="text" inputmode="decimal" value="${esc(e.kwota)}"></label>
-        ${terminSel()}
+        ${terminChoice()}
         ${note}`;
     }
 
@@ -904,21 +930,29 @@ function viewWpis(r) {
   };
 
   const q = (s) => $view.querySelector(s);
+  const svc = () => ({ typ: 'serwis', pozycje: e.pozycje, sam: e.sam, robocizna: e.robocizna, kwota: e.kwotaS });
   const updSum = () => {
     const el = q('#w-sum');
-    if (el) el.textContent = zl(entryTotal({ ...e, typ: 'serwis' }), 2);
+    if (el) el.textContent = zl(entryTotal(svc()), 2);
+  };
+  const syncTerminButtons = () => {
+    $view.querySelectorAll('[data-tid]').forEach((b) => {
+      const on = e.terminIds.includes(b.dataset.tid);
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-pressed', on);
+    });
   };
 
   const bind = (v) => {
-    $view.querySelectorAll('[data-typ]').forEach((b) => b.addEventListener('click', () => { e.typ = b.dataset.typ; if (!terminTouched) e.terminId = matchTermin(v, e.co); draw(); }));
+    $view.querySelectorAll('[data-typ]').forEach((b) => b.addEventListener('click', () => { e.typ = b.dataset.typ; autoTermins(v); draw(); }));
     bindSwitch((id) => {
       e.vehicleId = id;
       const nv = S.vehicle(e.vehicleId);
       e.paliwo = primaryFuel(nv);
       const p = lastPrice(S.entries(nv.id), e.paliwo);
       if (p != null && e.typ === 'tank') { e.cena = inputNum(p); recalcKwota(); }
-      e.terminId = terminTouched ? null : matchTermin(nv, e.co);
       terminTouched = false;
+      autoTermins(nv);
       draw();
     });
     $view.querySelectorAll('[data-paliwo]').forEach((b) => b.addEventListener('click', () => {
@@ -936,28 +970,46 @@ function viewWpis(r) {
     on('#w-kwota', (x) => { e.kwota = x.target.value; if (e.typ === 'tank') { lastMoney = 'kwota'; recalcCena(); } });
     on('#w-pelna', () => { e.pelna = !e.pelna; q('#w-pelna').setAttribute('aria-checked', e.pelna); }, 'click');
     on('#w-pom', () => { e.pominiete = !e.pominiete; q('#w-pom').setAttribute('aria-checked', e.pominiete); }, 'click');
-    on('#w-co', (x) => {
-      e.co = x.target.value;
-      if (!terminTouched) { e.terminId = matchTermin(v, e.co); const s = q('#w-termin'); if (s) s.value = e.terminId || ''; }
-    });
+    on('#w-co', (x) => { e.co = x.target.value; autoTermins(v); syncTerminButtons(); });
     $view.querySelectorAll('[data-co]').forEach((b) => b.addEventListener('click', () => {
-      e.co = b.dataset.co;
-      q('#w-co').value = e.co;
-      if (!terminTouched) { e.terminId = matchTermin(v, e.co); const s = q('#w-termin'); if (s) s.value = e.terminId || ''; }
+      e.co = b.dataset.co; q('#w-co').value = e.co; autoTermins(v); syncTerminButtons();
     }));
-    on('#w-termin', (x) => { e.terminId = x.target.value || null; terminTouched = true; }, 'change');
+    $view.querySelectorAll('[data-sug]').forEach((b) => b.addEventListener('click', () => {
+      const empty = e.pozycje.findIndex((p) => !p.nazwa.trim());
+      if (empty >= 0) e.pozycje[empty].nazwa = b.dataset.sug;
+      else e.pozycje.push({ nazwa: b.dataset.sug, cena: '' });
+      autoTermins(v);
+      draw();
+    }));
+    $view.querySelectorAll('[data-ws]').forEach((b) => b.addEventListener('click', () => { e.warsztat = b.dataset.ws; q('#w-warsztat').value = e.warsztat; }));
+    $view.querySelectorAll('[data-tid]').forEach((b) => b.addEventListener('click', () => {
+      terminTouched = true;
+      const id = b.dataset.tid;
+      e.terminIds = e.terminIds.includes(id) ? e.terminIds.filter((x) => x !== id) : [...e.terminIds, id];
+      syncTerminButtons();
+    }));
     on('#w-sam', () => { e.sam = !e.sam; draw(); }, 'click');
     on('#w-warsztat', (x) => { e.warsztat = x.target.value; });
     on('#w-rob', (x) => { e.robocizna = x.target.value; updSum(); });
-    $view.querySelectorAll('[data-pn]').forEach((el) => el.addEventListener('input', () => { e.czesci[+el.dataset.pn].nazwa = el.value; }));
-    $view.querySelectorAll('[data-pc]').forEach((el) => el.addEventListener('input', () => { e.czesci[+el.dataset.pc].cena = el.value; updSum(); }));
+    on('#w-razem', (x) => { e.kwotaS = x.target.value; updSum(); });
+    const grow = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight}px`; };
+    $view.querySelectorAll('[data-pn]').forEach((el) => {
+      grow(el);
+      el.addEventListener('input', () => {
+        el.value = el.value.replace(/\n/g, ' ');
+        grow(el);
+        e.pozycje[+el.dataset.pn].nazwa = el.value; autoTermins(v); syncTerminButtons();
+      });
+    });
+    $view.querySelectorAll('[data-pc]').forEach((el) => el.addEventListener('input', () => { e.pozycje[+el.dataset.pc].cena = el.value; updSum(); }));
     $view.querySelectorAll('[data-prm]').forEach((b) => b.addEventListener('click', () => {
-      e.czesci.splice(+b.dataset.prm, 1);
-      if (!e.czesci.length) e.czesci.push({ nazwa: '', cena: '' });
+      e.pozycje.splice(+b.dataset.prm, 1);
+      if (!e.pozycje.length) e.pozycje.push({ nazwa: '', cena: '' });
+      autoTermins(v);
       draw();
     }));
     on('#w-addpart', () => {
-      e.czesci.push({ nazwa: '', cena: '' });
+      e.pozycje.push({ nazwa: '', cena: '' });
       draw();
       const ins = $view.querySelectorAll('[data-pn]');
       ins[ins.length - 1].focus();
@@ -979,22 +1031,30 @@ function viewWpis(r) {
   }
 
   function saveEntry() {
+    const v = S.vehicle(e.vehicleId);
     const out = { id: e.id, vehicleId: e.vehicleId, typ: e.typ, data: e.data || today(), km: e.km, notatka: (e.notatka || '').trim() };
     if (e.typ === 'tank') {
       Object.assign(out, { paliwo: e.paliwo, litry: num(e.litry), cena: num(e.cena), kwota: num(e.kwota), pelna: !!e.pelna, pominiete: !!e.pominiete });
       if (!out.litry || !out.kwota) { toast('Podaj litry i kwotę'); return; }
       if (out.cena == null) out.cena = Math.round(out.kwota / out.litry * 100) / 100;
     } else {
-      const co = (e.co || '').trim();
-      if (!co) { toast('Wpisz, czego dotyczy'); return; }
-      Object.assign(out, { co, terminId: e.terminId || null });
+      const ids = e.terminIds.filter((id) => v.terminy.some((t) => t.id === id));
       if (e.typ === 'serwis') {
+        const poz = e.pozycje.map((p) => ({ nazwa: p.nazwa.trim(), cena: num(p.cena) })).filter((p) => p.nazwa || p.cena);
+        if (!poz.some((p) => p.nazwa)) { toast('Wpisz, co zrobiono'); return; }
         Object.assign(out, {
-          czesci: e.czesci.filter((p) => p.nazwa.trim() || num(p.cena)).map((p) => ({ nazwa: p.nazwa.trim(), cena: num(p.cena) || 0 })),
-          sam: !!e.sam, warsztat: e.sam ? '' : (e.warsztat || '').trim(), robocizna: e.sam ? 0 : (num(e.robocizna) || 0)
+          pozycje: poz,
+          co: poz.map((p) => p.nazwa).filter(Boolean).join(', '),
+          sam: !!e.sam, warsztat: e.sam ? '' : (e.warsztat || '').trim(), robocizna: e.sam ? 0 : (num(e.robocizna) || 0),
+          kwota: num(e.kwotaS) || null,
+          terminIds: ids
         });
       } else {
+        const co = (e.co || '').trim();
+        if (!co) { toast('Wpisz, czego dotyczy'); return; }
+        out.co = co;
         out.kwota = num(e.kwota);
+        out.terminIds = ids;
         if (!out.kwota) { toast('Podaj kwotę'); return; }
       }
     }

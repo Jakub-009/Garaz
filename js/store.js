@@ -120,9 +120,10 @@ export function upsertEntry(e) {
   const i = data.entries.findIndex((x) => x.id === e.id);
   if (i >= 0) data.entries[i] = e; else data.entries.push(e);
   // przestawienie terminu
-  if (e.terminId) {
-    const v = vehicle(e.vehicleId);
-    const t = v && v.terminy.find((x) => x.id === e.terminId);
+  const ids = Array.isArray(e.terminIds) ? e.terminIds : (e.terminId ? [e.terminId] : []);
+  const v = vehicle(e.vehicleId);
+  for (const tid of ids) {
+    const t = v && v.terminy.find((x) => x.id === tid);
     if (t) {
       const newer = !t.ostData || e.data >= t.ostData;
       if (newer) {
@@ -153,7 +154,11 @@ export function deleteTermin(vehicleId, id) {
   const v = vehicle(vehicleId);
   if (!v) return;
   v.terminy = v.terminy.filter((t) => t.id !== id);
-  data.entries.forEach((e) => { if (e.vehicleId === vehicleId && e.terminId === id) e.terminId = null; });
+  data.entries.forEach((e) => {
+    if (e.vehicleId !== vehicleId) return;
+    if (e.terminId === id) e.terminId = null;
+    if (Array.isArray(e.terminIds)) e.terminIds = e.terminIds.filter((x) => x !== id);
+  });
   save();
 }
 

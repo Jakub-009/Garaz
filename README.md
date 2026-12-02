@@ -12,7 +12,8 @@ Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają *
   Liczą się też kilometry wpisane przy tankowaniach i serwisie.
 - **Tankowania** – litry, cena, kwota (liczy się sama), „do pełna” i „poprzednie niezapisane”.
   Spalanie liczone od pełnego do pełnego baku; przy LPG osobno dla gazu i benzyny.
-- **Serwis** – czego dotyczy, części (pozycje z cenami), robocizna, warsztat albo „zrobione samemu”.
+- **Serwis** – lista pozycji („co zrobiono”, ceny opcjonalne), robocizna, warsztat albo „zrobione samemu”,
+  albo sama kwota za całość z faktury. Jeden wpis może przestawić kilka terminów naraz.
 - **Wydatki** – np. OC, myjnia, parking.
 - **Terminy** – przegląd, OC, olej i własne: co X km i/lub co Y miesięcy, albo stała data.
   Wpis serwisu/wydatku może od razu przestawić termin.

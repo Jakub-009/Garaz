@@ -1,10 +1,24 @@
 // Obliczenia: przebieg, spalanie, koszty, terminy
 import { num, addMonths, daysBetween, today, fmt, dateLong } from './util.js';
 
+// Pozycje serwisu (nowy zapis: pozycje; starszy: "co" + części)
+export function servicePositions(e) {
+  if (Array.isArray(e.pozycje)) return e.pozycje;
+  const out = [];
+  if (e.co) out.push({ nazwa: e.co, cena: null });
+  for (const p of e.czesci || []) out.push({ nazwa: p.nazwa, cena: p.cena });
+  return out;
+}
+
+export function serviceAutoSum(e) {
+  const parts = servicePositions(e).reduce((a, p) => a + (num(p.cena) || 0), 0);
+  return parts + (e.sam ? 0 : (num(e.robocizna) || 0));
+}
+
 export function entryTotal(e) {
   if (e.typ === 'serwis') {
-    const parts = (e.czesci || []).reduce((a, p) => a + (num(p.cena) || 0), 0);
-    return parts + (e.sam ? 0 : (num(e.robocizna) || 0));
+    const manual = num(e.kwota);
+    return manual ? manual : serviceAutoSum(e);
   }
   return num(e.kwota) || 0;
 }
