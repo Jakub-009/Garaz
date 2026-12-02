@@ -1,0 +1,148 @@
+// Przechowywanie danych: wszystko lokalnie w przeglądarce (localStorage).
+const KEY = 'garaz.v1';
+const SCHEMA = 1;
+
+export const FUELS = {
+  benzyna: 'Benzyna',
+  diesel: 'Diesel',
+  'benzyna-lpg': 'Benzyna + LPG',
+  hybryda: 'Hybryda'
+};
+
+function empty() {
+  return { schema: SCHEMA, vehicles: [], entries: [], settings: { currentVehicle: null, lastExport: null } };
+}
+
+export function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+
+function normalize(d) {
+  const base = empty();
+  if (!d || typeof d !== 'object') return base;
+  return {
+    schema: SCHEMA,
+    vehicles: Array.isArray(d.vehicles) ? d.vehicles.map((v) => ({ terminy: [], ...v, terminy: Array.isArray(v.terminy) ? v.terminy : [] })) : [],
+    entries: Array.isArray(d.entries) ? d.entries : [],
+    settings: { ...base.settings, ...(d.settings || {}) }
+  };
+}
+
+let data = load();
+
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    return raw ? normalize(JSON.parse(raw)) : empty();
+  } catch (e) {
+    console.error('Błąd odczytu danych', e);
+    return empty();
+  }
+}
+
+export function db() { return data; }
+
+export function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch (e) {
+    alert('Nie udało się zapisać danych (brak miejsca?). Zrób kopię w Ustawieniach.');
+    throw e;
+  }
+  if (navigator.storage && navigator.storage.persist) {
+    navigator.storage.persisted().then((p) => { if (!p) navigator.storage.persist(); }).catch(() => {});
+  }
+}
+
+export function replaceAll(newData) {
+  const n = normalize(newData);
+  if (!Array.isArray(newData.vehicles) || !Array.isArray(newData.entries)) throw new Error('To nie jest plik kopii Garażu.');
+  data = n;
+  save();
+}
+
+export function exportJson() {
+  data.settings.lastExport = new Date().toISOString();
+  save();
+  return JSON.stringify({ app: 'garaz', exportedAt: data.settings.lastExport, ...data }, null, 2);
+}
+
+// --- pojazdy ---
+export function vehicles() { return data.vehicles; }
+export function vehicle(id) { return data.vehicles.find((v) => v.id === id) || null; }
+
+export function currentVehicle() {
+  let v = vehicle(data.settings.currentVehicle);
+  if (!v && data.vehicles.length) { v = data.vehicles[0]; data.settings.currentVehicle = v.id; }
+  return v;
+}
+
+export function setCurrentVehicle(id) { data.settings.currentVehicle = id; save(); }
+
+export function defaultTerminy() {
+  return [
+    { id: uid(), nazwa: 'Przegląd', coKm: null, coMies: 12, ostData: null, ostKm: null, stalaData: null },
+    { id: uid(), nazwa: 'OC', coKm: null, coMies: 12, ostData: null, ostKm: null, stalaData: null },
+    { id: uid(), nazwa: 'Olej', coKm: 15000, coMies: 12, ostData: null, ostKm: null, stalaData: null }
+  ];
+}
+
+export function upsertVehicle(v) {
+  const i = data.vehicles.findIndex((x) => x.id === v.id);
+  if (i >= 0) data.vehicles[i] = v; else { data.vehicles.push(v); data.settings.currentVehicle = v.id; }
+  save();
+}
+
+export function deleteVehicle(id) {
+  data.vehicles = data.vehicles.filter((v) => v.id !== id);
+  data.entries = data.entries.filter((e) => e.vehicleId !== id);
+  if (data.settings.currentVehicle === id) data.settings.currentVehicle = data.vehicles[0]?.id || null;
+  save();
+}
+
+// --- wpisy ---
+export function entries(vehicleId) {
+  return data.entries.filter((e) => e.vehicleId === vehicleId);
+}
+export function entry(id) { return data.entries.find((e) => e.id === id) || null; }
+
+export function upsertEntry(e) {
+  const i = data.entries.findIndex((x) => x.id === e.id);
+  if (i >= 0) data.entries[i] = e; else data.entries.push(e);
+  // przestawienie terminu
+  if (e.terminId) {
+    const v = vehicle(e.vehicleId);
+    const t = v && v.terminy.find((x) => x.id === e.terminId);
+    if (t) {
+      const newer = !t.ostData || e.data >= t.ostData;
+      if (newer) {
+        t.ostData = e.data;
+        if (e.km != null) t.ostKm = e.km;
+        t.stalaData = null;
+      }
+    }
+  }
+  save();
+}
+
+export function deleteEntry(id) {
+  data.entries = data.entries.filter((e) => e.id !== id);
+  save();
+}
+
+// --- terminy ---
+export function upsertTermin(vehicleId, t) {
+  const v = vehicle(vehicleId);
+  if (!v) return;
+  const i = v.terminy.findIndex((x) => x.id === t.id);
+  if (i >= 0) v.terminy[i] = t; else v.terminy.push(t);
+  save();
+}
+
+export function deleteTermin(vehicleId, id) {
+  const v = vehicle(vehicleId);
+  if (!v) return;
+  v.terminy = v.terminy.filter((t) => t.id !== id);
+  data.entries.forEach((e) => { if (e.vehicleId === vehicleId && e.terminId === id) e.terminId = null; });
+  save();
+}

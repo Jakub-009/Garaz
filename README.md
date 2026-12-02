@@ -1,1 +1,52 @@
-# Garaz
+# Garaż
+
+Prosta aplikacja (PWA) do pojazdów: tankowania, spalanie, serwis, wydatki, terminy i kalkulatory.
+Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają **tylko w telefonie** – nic nie jest wysyłane na żaden serwer.
+
+## Co potrafi
+
+- **Pojazdy** – marka, model, rok, silnik, paliwo (w tym Benzyna + LPG), obrazek (np. logo marki z telefonu).
+- **Tankowania** – litry, cena, kwota (liczy się sama), „do pełna” i „poprzednie niezapisane”.
+  Spalanie liczone od pełnego do pełnego baku; przy LPG osobno dla gazu i benzyny.
+- **Serwis** – czego dotyczy, części (pozycje z cenami), robocizna, warsztat albo „zrobione samemu”.
+- **Wydatki** – np. OC, myjnia, parking.
+- **Terminy** – przegląd, OC, olej i własne: co X km i/lub co Y miesięcy, albo stała data.
+  Wpis serwisu/wydatku może od razu przestawić termin.
+- **Kalkulatory** – koszt podróży i rzeczywiste spalanie.
+- **Kopia danych** – zapis i wczytanie pliku `.json` (Ustawienia).
+
+## Wgranie na GitHub Pages
+
+1. Utwórz nowe repozytorium, np. `garaz`.
+2. Wgraj **zawartość** tego folderu (nie sam folder) do głównego katalogu repozytorium:
+   `index.html`, `manifest.webmanifest`, `sw.js`, `README.md` oraz foldery `css`, `js`, `icons`.
+3. W repozytorium: **Settings → Pages → Build and deployment → Source: Deploy from a branch**,
+   gałąź `main`, folder `/ (root)` → **Save**.
+4. Po minucie–dwóch strona będzie pod adresem `https://<twoj-login>.github.io/garaz/`.
+5. Otwórz ten adres w Chrome na telefonie → menu ⋮ → **Dodaj do ekranu głównego / Zainstaluj aplikację**.
+
+## Aktualizacje
+
+Po wgraniu nowych plików aplikacja pobierze je sama przy następnym uruchomieniu z internetem
+(czasem trzeba ją zamknąć i otworzyć drugi raz). Dane w telefonie zostają nietknięte.
+
+## Ważne o danych
+
+Dane siedzą w pamięci przeglądarki na telefonie. Wyczyszczenie danych Chrome, odinstalowanie
+aplikacji albo zmiana telefonu = utrata danych. **Rób co jakiś czas kopię** (Ustawienia → Zapisz kopię)
+i trzymaj plik np. na Dysku Google.
+
+## Pliki
+
+```
+index.html            szkielet aplikacji
+manifest.webmanifest  nazwa, ikony, tryb aplikacji
+sw.js                 działanie offline
+css/style.css         wygląd (kolory: grafit #2A2E33, pomarańcz #B8520F)
+js/app.js             ekrany i nawigacja
+js/store.js           zapis danych w telefonie, kopia
+js/calc.js            spalanie, koszty, terminy
+js/util.js            formatowanie liczb i dat
+js/icons.js           ikony (Lucide, licencja ISC)
+icons/                ikona aplikacji
+```
