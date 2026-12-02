@@ -211,6 +211,25 @@ export function costsSince(v, list, odo) {
   return { purchase, fuel, service, expenses, expPerMonth, fuel100, total: purchase + fuel + other, firstTank, fuelGap, run100 };
 }
 
+// --- statystyki kategorii ---
+export function sumType(list, typ, sinceDate = null) {
+  return list.filter((e) => e.typ === typ && (!sinceDate || (e.data && e.data >= sinceDate))).reduce((a, e) => a + entryTotal(e), 0);
+}
+
+export function lastDate(list, typ) {
+  return list.filter((e) => e.typ === typ && e.data).map((e) => e.data).sort().pop() || null;
+}
+
+// Średnie wydatki na miesiąc: od zakupu, a bez daty zakupu – od pierwszego wpisu pojazdu
+export function expensesPerMonth(v, list) {
+  const first = list.map((e) => e.data).filter(Boolean).sort()[0] || null;
+  const base = v.zakupData || first || v.startData;
+  if (!base) return null;
+  const days = daysBetween(base, today());
+  if (days < 28) return null;
+  return sumType(list, 'wydatek', base) / (days / 30.44);
+}
+
 // --- terminy ---
 // Zwraca stan terminu: kiedy następny (data i/lub przebieg), ile zostało i jak pilny.
 export function terminInfo(t, odo) {

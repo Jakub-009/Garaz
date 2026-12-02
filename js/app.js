@@ -1,9 +1,9 @@
 import * as S from './store.js';
 import { icon } from './icons.js';
 import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
-import { entryTotal, servicePositions, odometer, kmPoints, ownership, costsSince, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
+import { entryTotal, servicePositions, odometer, kmPoints, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -58,7 +58,7 @@ function render() {
   window.scrollTo(0, 0);
   closeSheet();
   $view.classList.remove('form');
-  const views = { start: viewStart, historia: viewHistoria, terminy: viewTerminy, kalkulator: viewKalkulator, ustawienia: viewUstawienia, pojazd: viewPojazd, wpis: viewWpis, termin: viewTermin, przebieg: viewPrzebieg };
+  const views = { start: viewStart, historia: viewHistoria, terminy: viewTerminy, kalkulator: viewKalkulator, ustawienia: viewUstawienia, pojazd: viewPojazd, wpis: (r) => (r.a === 'nowy' || r.a === 'kopia' || r.b === 'edytuj' ? viewWpis(r) : viewPodglad(r)), termin: viewTermin, przebieg: viewPrzebieg };
   (views[r.name] || viewStart)(r);
   renderNav(r.name);
 }
@@ -346,31 +346,50 @@ function durationText(days) {
   return [ys, ms].filter(Boolean).join(' ');
 }
 
-function sinceCard(v, list) {
-  const k = costsSince(v, list, odoOf(v, list));
-  const row = (name, val, metric) => `<div class="crow"><span class="name">${name}</span><span class="cval"><b>${val}</b>${metric ? `<small>${metric}</small>` : ''}</span></div>`;
-  const fuelName = k.fuelGap ? (k.firstTank ? `Paliwo <span class="esub">od ${dateLong(k.firstTank)}</span>` : 'Paliwo <span class="esub">brak tankowań</span>') : 'Paliwo';
-  return `<section class="card" style="padding:12px 18px 8px;margin-bottom:12px">
-    <div class="card-head"><h2>Od zakupu</h2><span class="esub">${dateLong(v.zakupData)}</span></div>
-    ${k.purchase ? row('Zakup', zlx(k.purchase)) : ''}
-    ${row('Serwis', zlx(k.service))}
-    ${row('Wydatki', zlx(k.expenses), k.expPerMonth != null && k.expenses ? `≈ ${zl(Math.round(k.expPerMonth))} / mies.` : '')}
-    ${row(fuelName, zlx(k.fuel), k.fuel100 != null ? `${zl(k.fuel100, 0)} / 100 km` : '')}
-    <div class="crow total"><span class="name">Razem wydane</span><span class="cval"><b>${zlx(k.total)}</b></span></div>
-  </section>`;
-}
-
 // ---------- HISTORIA ----------
 let histFilter = 'all';
+
+function histStats(v, list) {
+  const y = String(new Date().getFullYear());
+  const short = (d) => (d ? dateShort(d) + '.' + d.slice(2, 4) : '—');
+  const zr = (x) => (x == null ? '—' : zl(Math.round(x)));
+  if (histFilter === 'tank') {
+    const c = consumption(list, primaryFuel(v));
+    const p100 = fuelCostPer100(list);
+    return [
+      ['Spalanie', c.avg != null ? `${fmt(c.avg, 1)} l/100` : '—'],
+      ['Na 100 km', p100 != null ? zl(p100, 0) : '—'],
+      [`W ${y}`, zr(sumPeriodType(list, y, 'tank'))]
+    ];
+  }
+  if (histFilter === 'serwis') {
+    return [
+      [`W ${y}`, zr(sumPeriodType(list, y, 'serwis'))],
+      [v.zakupData ? 'Od zakupu' : 'Łącznie', zr(sumType(list, 'serwis', v.zakupData || null))],
+      ['Ostatni', short(lastDate(list, 'serwis'))]
+    ];
+  }
+  if (histFilter === 'wydatek') {
+    const pm = expensesPerMonth(v, list);
+    return [
+      ['Miesięcznie', pm != null ? `≈ ${zl(Math.round(pm))}` : '—'],
+      [`W ${y}`, zr(sumPeriodType(list, y, 'wydatek'))],
+      ['Ostatni', short(lastDate(list, 'wydatek'))]
+    ];
+  }
+  return [];
+}
+
+function sumPeriodType(list, prefix, typ) {
+  return sumPeriod(list.filter((e) => e.typ === typ), prefix);
+}
 
 function viewHistoria() {
   const v = S.currentVehicle();
   if (!v) return noVehicle('Historia');
   const list = S.entries(v.id);
   const shown = sortEntriesDesc(list.filter((e) => histFilter === 'all' || e.typ === histFilter));
-  const y = String(new Date().getFullYear());
-  const per100 = fuelCostPer100(list);
-  const c = consumption(list, primaryFuel(v));
+  const stats = histStats(v, list);
 
   const groups = [];
   for (const e of shown) {
@@ -380,22 +399,18 @@ function viewHistoria() {
     g.items.push(e);
   }
   const f = (id, label) => `<button class="${histFilter === id ? 'on' : ''}" data-f="${id}">${label}</button>`;
+  const emptyText = { all: 'Brak wpisów.', tank: 'Brak tankowań.', serwis: 'Brak serwisów.', wydatek: 'Brak wydatków.' }[histFilter];
 
   $view.innerHTML = `
     ${vehicleHead(v)}
-    ${v.zakupData ? sinceCard(v, list) : ''}
-    <div class="choice scroll" style="margin-bottom:12px">${f('all', 'Wszystko')}${f('tank', 'Tankowania')}${f('serwis', 'Serwis')}${f('wydatek', 'Wydatki')}</div>
-    ${v.zakupData ? '' : `<div class="summary">
-      <span>W ${y}: <b>${zl(Math.round(sumPeriod(list, y)))}</b></span>
-      ${c.avg != null ? `<span>Spalanie: <b>${fmt(c.avg, 1)} l/100 km</b></span>` : ''}
-      ${per100 != null ? `<span>Paliwo: <b>${zl(per100, 2)}/100 km</b></span>` : ''}
-    </div>`}
+    <div class="seg four">${f('all', 'Wszystko')}${f('tank', 'Paliwo')}${f('serwis', 'Serwis')}${f('wydatek', 'Wydatki')}</div>
+    ${stats.length ? `<div class="tiles">${stats.map(([l, val]) => `<div class="tile"><div class="tl">${l}</div><div class="tv">${esc(val)}</div></div>`).join('')}</div>` : ''}
     ${groups.length ? groups.map((g) => {
       const [yy, mm] = g.k.split('-');
-      const sum = g.items.reduce((a, e) => a + entryTotal(e), 0);
-      return `<div class="month"><span>${cap(MONTHS[Number(mm) - 1] || '')} ${yy || ''}</span><b>${zlx(sum)}</b></div>
+      const sum = histFilter === 'all' ? '' : `<b>${zlx(g.items.reduce((a, e) => a + entryTotal(e), 0))}</b>`;
+      return `<div class="month"><span>${cap(MONTHS[Number(mm) - 1] || '')} ${yy || ''}</span>${sum}</div>
         <section class="card" style="padding:6px 18px">${g.items.map(entryRow).join('')}</section>`;
-    }).join('') : `<div class="empty">Brak wpisów.</div>`}`;
+    }).join('') : `<div class="empty">${emptyText}</div>`}`;
   bindSwitch();
   $view.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { histFilter = b.dataset.f; render(); }));
 }
@@ -580,6 +595,26 @@ function kmChart(points) {
     ${grid}${ticks.join('')}<path d="${area}" class="area"/><path d="${line}" class="ln"/>${dots}</svg>`;
 }
 
+// Koszty pojazdu – każda kategoria osobno, bez wspólnej sumy
+function costsCard(v) {
+  const list = S.entries(v.id);
+  if (!list.length && !num(v.zakupKwota)) return '';
+  const row = (name, val, sub) => `<div class="crow"><span class="name">${name}</span><span class="cval"><b>${val}</b>${sub ? `<small>${sub}</small>` : ''}</span></div>`;
+  const since = v.zakupData || null;
+  const service = sumType(list, 'serwis', since);
+  const expTotal = sumType(list, 'wydatek', since);
+  const pm = expensesPerMonth(v, list);
+  const p100 = fuelCostPer100(list);
+  const c = consumption(list, primaryFuel(v));
+  return `<section class="card" style="padding:10px 18px 6px">
+    <div class="card-head" style="padding-top:4px"><h2>Koszty</h2></div>
+    ${num(v.zakupKwota) ? row('Zakup', zlx(num(v.zakupKwota))) : ''}
+    ${row(`Serwis <span class="esub">${since ? 'od zakupu' : 'łącznie'}</span>`, zlx(service))}
+    ${row('Wydatki', pm != null ? `≈ ${zl(Math.round(pm))} / mies.` : zlx(expTotal), pm != null ? `łącznie ${zlx(expTotal)}` : '')}
+    ${row('Paliwo', p100 != null ? `${zl(p100, 0)} / 100 km` : '—', c.avg != null ? `${fmt(c.avg, 1)} l/100 km` : (p100 == null ? 'za mało tankowań' : ''))}
+  </section>`;
+}
+
 function viewPrzebieg() {
   const v = S.currentVehicle();
   if (!v) return back();
@@ -590,11 +625,11 @@ function viewPrzebieg() {
   const rows = pts.slice().reverse().slice(0, 40);
   $view.innerHTML = `
     <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
-      <h1 class="title">Przebieg</h1>
-      ${S.vehicles().length > 1 ? `<button class="vpick small" data-vswitch>${esc(vShort(v))}${icon('chevronDown', 18)}</button>` : `<span class="meta">${esc(vShort(v))}</span>`}</div>
+      <h1 class="title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(vName(v))}</h1>
+      ${S.vehicles().length > 1 ? `<button class="vpick small" data-vswitch>Zmień${icon('chevronDown', 18)}</button>` : ''}</div>
     <div class="stack">
       <section class="card">
-        <div class="hero-label">Obecnie</div>
+        <div class="hero-label">Przebieg</div>
         <div class="hero-val">${fmt(odoOf(v))}<small> km</small></div>
         ${avg != null ? `<div class="meta">Średnio ${fmt(Math.round(avg / 10) * 10)} km miesięcznie</div>` : ''}
         <div style="margin-top:12px">${kmChart(pts)}</div>
@@ -606,6 +641,7 @@ function viewPrzebieg() {
         ${own.kmDriven != null ? `<div class="trow"><span class="name">Przejechane</span><span class="eamt">${fmt(own.kmDriven)} km</span></div>` : ''}
         ${own.perYear != null ? `<div class="trow"><span class="name">Rocznie</span><span class="eamt">${own.days < 365 ? '≈ ' : ''}${fmt(Math.round(own.perYear / 100) * 100)} km</span></div>` : ''}
       </section>` : ''}
+      ${costsCard(v)}
       ${months.length ? `<section class="card" style="padding:10px 18px">
         <div class="card-head" style="padding-top:4px"><h2>Przejechane</h2></div>
         ${months.map((m) => { const [y, mm] = m.m.split('-'); return `<div class="trow"><span class="name">${cap(MONTHS[Number(mm) - 1])} ${y}</span><span class="eamt">${m.approx ? '≈ ' : ''}${fmt(m.diff)} km</span></div>`; }).join('')}
@@ -782,6 +818,68 @@ function viewPojazd(r) {
   draw();
 }
 
+// ---------- PODGLĄD WPISU ----------
+function viewPodglad(r) {
+  const e = S.entry(r.a);
+  if (!e) return back();
+  const v = S.vehicle(e.vehicleId);
+  if (!v) return back();
+  const typName = { tank: 'Tankowanie', serwis: 'Serwis', wydatek: 'Wydatek' }[e.typ];
+  const ic = e.typ === 'tank' ? 'fuel' : e.typ === 'serwis' ? 'wrench' : 'wallet';
+  const row = (l, val) => `<div class="drow"><span class="dl">${l}</span><span class="dv">${val}</span></div>`;
+  const sub = [dateLong(e.data), e.km != null ? km(e.km) : ''].filter(Boolean).join(' · ');
+
+  let details = '';
+  if (e.typ === 'tank') {
+    details = `<section class="card dcard">
+      ${hasLpg(v) || e.paliwo === 'lpg' ? row('Paliwo', FUEL_LABEL[e.paliwo] || 'Benzyna') : ''}
+      ${row('Litry', `${fmt(num(e.litry), 2)} l`)}
+      ${row('Cena za litr', num(e.cena) != null ? zl(num(e.cena), 2) : '—')}
+      ${row('Do pełna', e.pelna ? 'tak' : 'nie')}
+      ${e.pominiete ? row('Poprzednie niezapisane', 'tak') : ''}
+    </section>`;
+  } else {
+    const poz = servicePositions(e).filter((p) => (p.nazwa || '').trim() || num(p.cena));
+    const rob = e.typ === 'serwis' && !e.sam ? num(e.robocizna) : null;
+    details = `<section class="card dcard">
+      <div class="card-head" style="padding-top:2px"><h2>${e.typ === 'serwis' ? 'Co zrobiono' : 'Na co'}</h2></div>
+      ${poz.map((p) => `<div class="drow"><span class="dl strong">${esc(p.nazwa || '—')}${p.ilosc && p.cenaJ ? `<small>${fmt(p.ilosc, p.ilosc % 1 ? 1 : 0)} × ${zl(p.cenaJ, p.cenaJ % 1 ? 2 : 0)}</small>` : ''}</span><span class="dv">${num(p.cena) ? zlx(num(p.cena)) : '<span class="esub">—</span>'}</span></div>`).join('')}
+      ${rob ? row('Robocizna', zlx(rob)) : ''}
+      ${num(e.kwota) ? row('Kwota za całość', `<b>${zlx(num(e.kwota))}</b>`) : ''}
+    </section>`;
+  }
+  const where = e.typ === 'serwis' ? (e.sam ? 'Zrobione samemu' : (e.warsztat ? `Warsztat: ${esc(e.warsztat)}` : '')) : e.typ === 'wydatek' && e.gdzie ? `Gdzie: ${esc(e.gdzie)}` : '';
+  const ids = Array.isArray(e.terminIds) ? e.terminIds : (e.terminId ? [e.terminId] : []);
+  const terms = ids.map((id) => v.terminy.find((t) => t.id === id)).filter(Boolean).map((t) => t.nazwa);
+
+  $view.classList.add('form');
+  $view.innerHTML = `
+    <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
+      <h1 class="title">${typName}</h1><span class="meta">${esc(vShort(v))}</span></div>
+    <div class="stack">
+      <section class="card">
+        <div style="display:flex;align-items:center;gap:12px">
+          <span class="eico" style="width:44px;height:44px">${icon(ic, 22)}</span>
+          <div style="min-width:0"><div class="dtotal">${zlx(entryTotal(e))}</div><div class="meta">${esc(sub)}</div></div>
+        </div>
+        ${where ? `<div class="dwhere">${where}</div>` : ''}
+      </section>
+      ${details}
+      ${terms.length || e.notatka ? `<section class="card dcard">
+        ${terms.length ? row('Przestawione terminy', esc(terms.join(', '))) : ''}
+        ${e.notatka ? `<div class="dnote"><span class="dl">Notatka</span>${esc(e.notatka)}</div>` : ''}
+      </section>` : ''}
+    </div>
+    <div class="actions"><div class="actions-in">
+      <button class="btn danger" id="d-del" aria-label="Usuń wpis">${icon('trash', 22)}</button>
+      <button class="btn light" data-go="/wpis/kopia/${e.id}">Powiel</button>
+      <button class="btn" data-go="/wpis/${e.id}/edytuj">Edytuj</button>
+    </div></div>`;
+  $view.querySelector('#d-del').addEventListener('click', () => {
+    if (confirm('Usunąć ten wpis?')) { S.deleteEntry(e.id); toast('Usunięto'); back(); }
+  });
+}
+
 // ---------- WPIS ----------
 function textHistory(typ) {
   const seen = new Map();
@@ -840,9 +938,10 @@ function matchTermins(v, texts) {
 }
 
 function viewWpis(r) {
-  const isNew = r.a === 'nowy';
+  const isCopy = r.a === 'kopia';
+  const isNew = r.a === 'nowy' || isCopy;
   let e;
-  if (isNew) {
+  if (r.a === 'nowy') {
     const v0 = S.currentVehicle();
     if (!v0) return noVehicle('Nowy wpis');
     e = { id: S.uid(), vehicleId: v0.id, typ: r.b && ['tank', 'serwis', 'wydatek'].includes(r.b) ? r.b : 'tank', data: today(), km: null,
@@ -851,7 +950,7 @@ function viewWpis(r) {
     const p = lastPrice(S.entries(v0.id), e.paliwo);
     if (p != null) e.cena = inputNum(p);
   } else {
-    const src = S.entry(r.a);
+    const src = S.entry(isCopy ? r.b : r.a);
     if (!src) return back();
     e = JSON.parse(JSON.stringify(src));
     ['litry', 'cena', 'kwota', 'robocizna'].forEach((k) => { if (typeof e[k] === 'number') e[k] = inputNum(e[k]); });
@@ -861,13 +960,15 @@ function viewWpis(r) {
     e.gdzie = src.gdzie || '';
     e.terminIds = Array.isArray(src.terminIds) ? src.terminIds.slice() : (src.terminId ? [src.terminId] : []);
     if (e.typ !== 'tank') { e.co = ''; e.kwota = ''; }
+    if (isCopy) { e.id = S.uid(); e.data = today(); e.km = null; e.terminIds = []; e.pominiete = false; }
   }
   let terminTouched = !isNew;
-  let lastMoney = isNew ? 'cena' : 'kwota';
+  let lastMoney = r.a === 'nowy' ? 'cena' : 'kwota';
   $view.classList.add('form');
 
   const texts = () => e.pozycje.map((p) => p.nazwa);
   const autoTermins = (v) => { if (!terminTouched) e.terminIds = matchTermins(v, texts()); };
+  if (isCopy && e.typ !== 'tank') autoTermins(S.vehicle(e.vehicleId));
 
   const draw = () => {
     const v = S.vehicle(e.vehicleId);
@@ -928,7 +1029,7 @@ function viewWpis(r) {
 
     $view.innerHTML = `
       <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
-        <h1 class="title">${isNew ? 'Nowy wpis' : 'Edycja wpisu'}</h1>
+        <h1 class="title">${isCopy ? 'Kopia wpisu' : isNew ? 'Nowy wpis' : 'Edycja wpisu'}</h1>
         ${isNew && S.vehicles().length > 1 ? `<button class="vpick small" data-vswitch>${esc(vShort(v))}${icon('chevronDown', 18)}</button>` : `<span class="meta">${esc(vShort(v))}</span>`}</div>
       ${isNew ? `<div class="seg">${tab('tank', 'Tankowanie')}${tab('serwis', 'Serwis')}${tab('wydatek', 'Wydatek')}</div>` : ''}
       <div class="form-body">${body}</div>
