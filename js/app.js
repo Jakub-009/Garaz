@@ -4,7 +4,7 @@ import { icon } from './icons.js';
 import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap , isoDate } from './util.js';
 import { entryTotal, servicePositions, odometer, kmPoints, kmAt, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.9.0';
+const VERSION = '1.9.1';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 

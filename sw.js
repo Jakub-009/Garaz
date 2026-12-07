@@ -1,6 +1,6 @@
 // Service worker: najpierw sieć (zawsze świeża wersja po aktualizacji na GitHubie),
 // a bez internetu – kopia z pamięci telefonu.
-const CACHE = 'garaz-v5';
+const CACHE = 'garaz-v6';
 const FILES = [
   './',
   './index.html',
