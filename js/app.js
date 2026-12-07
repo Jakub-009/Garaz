@@ -3,7 +3,7 @@ import { icon } from './icons.js';
 import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
 import { entryTotal, servicePositions, odometer, kmPoints, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -275,8 +275,20 @@ function badge(info) {
   return `<span class="badge ${cls}">${esc(info.label)}</span>`;
 }
 
+// Terminy widoczne dla pojazdu (Przegląd/OC można wyłączyć w ustawieniach pojazdu)
+function visibleTerminy(v) {
+  return v.terminy.filter((t) => !(t.rodzaj === 'doc' && v.bezDok));
+}
+
 function sortedTerminy(v, odo) {
-  return v.terminy.map((t) => ({ t, i: terminInfo(t, odo) })).sort((a, b) => a.i.score - b.i.score);
+  return visibleTerminy(v).map((t) => ({ t, i: terminInfo(t, odo) })).sort((a, b) => a.i.score - b.i.score);
+}
+
+// Na Start: Przegląd i OC zawsze, do tego 2 najpilniejsze z eksploatacji
+function startTerminy(v, odo) {
+  const all = sortedTerminy(v, odo);
+  const docs = all.filter((x) => x.t.rodzaj === 'doc').sort((a, b) => (a.t.kod === 'przeglad' ? -1 : 1));
+  return [...docs, ...all.filter((x) => x.t.rodzaj !== 'doc').slice(0, 2)];
 }
 
 // ---------- START ----------
@@ -285,7 +297,7 @@ function viewStart() {
   if (!v) return noVehicle('Garaż');
   const list = S.entries(v.id);
   const odo = odoOf(v, list);
-  const terms = sortedTerminy(v, odo).slice(0, 4);
+  const terms = startTerminy(v, odo);
 
   const pf = primaryFuel(v);
   const c = consumption(list, pf);
@@ -306,7 +318,7 @@ function viewStart() {
       ${hero(v)}
       <section class="card">
         <div class="card-head"><h2>Terminy</h2><a class="link" href="#/terminy" data-tab="/terminy">Wszystkie</a></div>
-        ${terms.length ? terms.map(({ t, i }) => `<div class="trow"><span class="name">${esc(t.nazwa)}</span>${badge(i)}</div>`).join('')
+        ${terms.length ? terms.map(({ t, i }) => `<button class="trow tbtn" data-go="/termin/${t.id}"><span class="name">${esc(t.nazwa)}</span>${badge(i)}</button>`).join('')
           : `<div class="esub" style="padding:8px 0">Brak terminów</div>`}
       </section>
       <div class="stats">
@@ -425,23 +437,71 @@ function terminDesc(t) {
   return parts.join(' · ');
 }
 
+function terminRow(t, i) {
+  if (t.rodzaj === 'doc') {
+    const sub = t.waznyDo ? `ważny do ${dateLong(t.waznyDo)}` : 'wpisz datę ważności';
+    return `<button class="lrow" data-go="/termin/${t.id}">
+      <span class="etext"><span class="etitle">${esc(t.nazwa)}</span><span class="esub">${esc(sub)}</span></span>
+      ${badge(i)}
+    </button>`;
+  }
+  const parts = [];
+  if (i.restKm) parts.push(i.byKm ? `<b>${i.restKm}</b>` : i.restKm);
+  if (i.restTime) parts.push(!i.byKm ? `<b>${i.restTime}</b>` : i.restTime);
+  const rest = parts.length ? `zostało ${parts.join(' lub ')}` : esc(terminDesc(t) || 'brak danych');
+  const pct = i.progress != null ? Math.round(i.progress * 100) : null;
+  return `<button class="lrow trm" data-go="/termin/${t.id}">
+    <span class="etext">
+      <span class="etitle">${esc(t.nazwa)}</span>
+      <span class="esub">${rest}</span>
+      <span class="esub">${esc(terminDesc(t))}</span>
+    </span>
+    ${badge(i)}
+    ${pct != null ? `<span class="tbar ${i.state}"><span style="width:${pct}%"></span></span>` : ''}
+  </button>`;
+}
+
 function viewTerminy() {
   const v = S.currentVehicle();
   if (!v) return noVehicle('Terminy');
   const list = S.entries(v.id);
   const odo = odoOf(v, list);
-  const terms = sortedTerminy(v, odo);
+  const all = sortedTerminy(v, odo);
+  const docs = all.filter((x) => x.t.rodzaj === 'doc').sort((a) => (a.t.kod === 'przeglad' ? -1 : 1));
+  const eks = all.filter((x) => x.t.rodzaj !== 'doc');
   $view.innerHTML = `
     ${vehicleHead(v)}
+    ${docs.length ? `<div class="month"><span>Przegląd i OC</span></div>
+    <section class="card" style="padding:6px 18px">${docs.map(({ t, i }) => terminRow(t, i)).join('')}</section>` : ''}
+    <div class="month"><span>Eksploatacja</span></div>
     <section class="card" style="padding:6px 18px">
-      ${terms.length ? terms.map(({ t, i }) => `<button class="lrow" data-go="/termin/${t.id}">
-          <span class="etext"><span class="etitle">${esc(t.nazwa)}</span><span class="esub">${esc(terminDesc(t) || 'brak danych')}</span></span>
-          ${badge(i)}
-        </button>`).join('') : `<div class="empty">Brak terminów.</div>`}
+      ${eks.length ? eks.map(({ t, i }) => terminRow(t, i)).join('') : `<div class="esub" style="padding:12px 0">Brak terminów eksploatacji.</div>`}
     </section>
     <div style="padding-top:12px"><button class="btn light" style="width:100%" data-go="/termin/nowy">${icon('plus', 20)}Dodaj termin</button></div>
-    <p class="hint">Termin przestawia się sam, gdy przy wpisie serwisu lub wydatku wybierzesz „Przestaw termin”.</p>`;
+    <p class="hint">Termin przestawia się sam, gdy przy wpisie serwisu lub wydatku zaznaczysz „Przestaw termin”.</p>`;
   bindSwitch();
+}
+
+function viewTerminDoc(v, src) {
+  const t = { ...src };
+  $view.classList.add('form');
+  const isOc = t.kod === 'oc';
+  $view.innerHTML = `
+    <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
+      <h1 class="title">${esc(t.nazwa)}</h1><span class="meta">${esc(vShort(v))}</span></div>
+    <div class="form-body">
+      <label class="field">Ważny do<input id="t-wazny" type="date" value="${t.waznyDo || ''}"></label>
+      <p class="hint">${isOc
+        ? 'Data końca polisy. Po dodaniu wydatku „OC” z zaznaczonym terminem przesunie się sama o 12 miesięcy.'
+        : 'Data następnego badania z dowodu rejestracyjnego. Po dodaniu wpisu „Przegląd” z zaznaczonym terminem ustawi się sama na rok od dnia przeglądu.'}</p>
+    </div>
+    <div class="actions"><div class="actions-in"><button class="btn" id="t-save">Zapisz</button></div></div>`;
+  $view.querySelector('#t-save').addEventListener('click', () => {
+    t.waznyDo = $view.querySelector('#t-wazny').value || null;
+    S.upsertTermin(v.id, t);
+    toast('Zapisano');
+    back();
+  });
 }
 
 function viewTermin(r) {
@@ -450,9 +510,10 @@ function viewTermin(r) {
   const isNew = r.a === 'nowy';
   const src = isNew ? { id: S.uid(), nazwa: '', coKm: null, coMies: null, ostData: null, ostKm: null, stalaData: null } : v.terminy.find((t) => t.id === r.a);
   if (!src) return back();
+  if (src.rodzaj === 'doc') return viewTerminDoc(v, src);
   const t = { ...src };
   $view.classList.add('form');
-  const names = ['Przegląd', 'OC', 'Olej', 'Płyn hamulcowy', 'Filtr kabinowy', 'Opony', 'Rozrząd'];
+  const names = ['Olej', 'Olej w skrzyni', 'Płyn hamulcowy', 'Płyn chłodniczy', 'Filtr kabinowy', 'Rozrząd'];
   $view.innerHTML = `
     <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
       <h1 class="title">${isNew ? 'Nowy termin' : 'Termin'}</h1><span class="meta">${esc(vShort(v))}</span></div>
@@ -460,7 +521,7 @@ function viewTermin(r) {
       <label class="field">Nazwa<input id="t-nazwa" type="text" value="${esc(t.nazwa)}" autocomplete="off"></label>
       ${isNew ? `<div class="chips">${names.map((n) => `<button class="chip" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
       <div class="grid2">
-        <label class="field">Co ile km<input id="t-km" type="text" inputmode="numeric" value="${t.coKm ?? ''}" placeholder="np. 15000"></label>
+        <label class="field">Co ile km<input id="t-km" type="text" inputmode="numeric" value="${t.coKm ?? ''}" placeholder="np. 10000"></label>
         <label class="field">Co ile miesięcy<input id="t-mies" type="text" inputmode="numeric" value="${t.coMies ?? ''}" placeholder="np. 12"></label>
       </div>
       <div class="grid2">
@@ -468,7 +529,7 @@ function viewTermin(r) {
         <label class="field">Ostatnio (km)<input id="t-okm" type="text" inputmode="numeric" value="${t.ostKm ?? ''}"></label>
       </div>
       <label class="field">Albo stała data<input id="t-stala" type="date" value="${t.stalaData || ''}"></label>
-      <p class="hint">Stała data ma pierwszeństwo, np. koniec polisy OC. Interwał liczy się od ostatniego wykonania – co pierwsze nastąpi: km czy miesiące.</p>
+      <p class="hint">Liczy się od ostatniego wykonania – co pierwsze nastąpi: km czy miesiące. Stała data ma pierwszeństwo (np. ważność gaśnicy).</p>
     </div>
     <div class="actions"><div class="actions-in">
       ${isNew ? '' : `<button class="btn danger" id="t-del" aria-label="Usuń termin">${icon('trash', 22)}</button>`}
@@ -477,7 +538,7 @@ function viewTermin(r) {
   $view.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => {
     const n = b.dataset.n;
     $view.querySelector('#t-nazwa').value = n;
-    const preset = { 'Przegląd': [null, 12], 'OC': [null, 12], 'Olej': [15000, 12], 'Płyn hamulcowy': [null, 24], 'Filtr kabinowy': [15000, 12], 'Rozrząd': [120000, 60] }[n];
+    const preset = { 'Olej': [10000, 12], 'Olej w skrzyni': [60000, null], 'Płyn hamulcowy': [null, 24], 'Płyn chłodniczy': [null, 48], 'Filtr kabinowy': [15000, 12], 'Rozrząd': [120000, 60] }[n];
     if (preset) {
       $view.querySelector('#t-km').value = preset[0] ?? '';
       $view.querySelector('#t-mies').value = preset[1] ?? '';
@@ -776,6 +837,7 @@ function viewPojazd(r) {
           <label class="field">Cena (zł)<input id="p-zkwota" type="text" inputmode="decimal" value="${v.zakupKwota != null ? inputNum(v.zakupKwota) : ''}"></label>
         </div>
         <label class="field">Przebieg przy zakupie (km)<input id="p-zkm" type="text" inputmode="numeric" value="${v.zakupKm ?? ''}"></label>
+        <div class="switches" style="margin-top:6px"><button type="button" class="switch" role="switch" aria-checked="${!v.bezDok}" id="p-dok"><span class="st"><span class="sl">Przegląd i OC</span><span class="sh">Wyłącz, jeśli pojazd nie jest zarejestrowany</span></span><span class="track"></span></button></div>
       </div>
       <div class="actions"><div class="actions-in">
         ${isNew ? '' : `<button class="btn danger" id="p-del" aria-label="Usuń pojazd">${icon('trash', 22)}</button>`}
@@ -802,6 +864,7 @@ function viewPojazd(r) {
       try { v.obrazek = await resizeImage(f); draw(); } catch { toast('Nie udało się wczytać obrazka'); }
     });
     if (q('#p-imgdel')) q('#p-imgdel').addEventListener('click', () => { keep(); v.obrazek = null; draw(); });
+    q('#p-dok').addEventListener('click', () => { keep(); v.bezDok = !v.bezDok; draw(); });
     q('#p-save').addEventListener('click', () => {
       keep();
       if (!v.marka && !v.model) { toast('Podaj markę lub model'); return; }
@@ -928,7 +991,7 @@ function priceHint(v) {
 function matchTermins(v, texts) {
   const words = (s) => (s || '').toLowerCase().split(/[^a-ząćęłńóśźż0-9]+/).filter(Boolean);
   const ts = texts.map(words).filter((w) => w.length);
-  return v.terminy.filter((t) => {
+  return visibleTerminy(v).filter((t) => {
     const tw = words(t.nazwa);
     if (!tw.length) return false;
     return ts.some((w) => tw.every((x) => (x.length < 4
@@ -978,8 +1041,8 @@ function viewWpis(r) {
     const kmField = (opt) => `<label class="field">Przebieg (km)<input id="w-km" type="text" inputmode="numeric" value="${e.km ?? ''}" placeholder="${opt ? 'opcjonalnie' : fmt(odo)}"></label>`;
     const dateField = `<label class="field">Data<input id="w-data" type="date" value="${e.data}"></label>`;
     const chips = (items, attr) => items.length ? `<div class="chips">${items.map((s) => `<button type="button" class="chip" ${attr}="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '';
-    const terminChoice = () => v.terminy.length ? `<div class="field">Przestaw termin
-        <div class="choice">${v.terminy.map((t) => `<button type="button" class="${e.terminIds.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" aria-pressed="${e.terminIds.includes(t.id)}">${esc(t.nazwa)}</button>`).join('')}</div></div>` : '';
+    const terminChoice = () => visibleTerminy(v).length ? `<div class="field">Przestaw termin
+        <div class="choice">${visibleTerminy(v).map((t) => `<button type="button" class="${e.terminIds.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" aria-pressed="${e.terminIds.includes(t.id)}">${esc(t.nazwa)}</button>`).join('')}</div></div>` : '';
     const note = `<label class="field">Notatka<input id="w-note" type="text" value="${esc(e.notatka || '')}" placeholder="opcjonalnie"></label>`;
     const sw = (id, on, label, hint) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" id="${id}"><span class="st"><span class="sl">${label}</span>${hint ? `<span class="sh">${hint}</span>` : ''}</span><span class="track"></span></button>`;
 

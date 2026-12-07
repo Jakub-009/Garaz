@@ -20,8 +20,10 @@ Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają *
   albo sama kwota za całość z faktury. Jeden wpis może przestawić kilka terminów naraz.
 - **Wydatki** – ten sam układ co serwis (kilka pozycji, kwota za całość) plus „Gdzie”, np. OC, myjnia, parking.
 - **Cena pozycji** może zawierać mnożenie: `2x85` zapisze 170 zł i zapamięta 2 × 85 zł.
-- **Terminy** – przegląd, OC, olej i własne: co X km i/lub co Y miesięcy, albo stała data.
-  Wpis serwisu/wydatku może od razu przestawić termin.
+- **Terminy** – Przegląd i OC zawsze na górze, z datą „ważny do” (można je wyłączyć w ustawieniach pojazdu).
+  Eksploatacja (olej, płyny, rozrząd…): co X km i/lub co Y miesięcy – co pierwsze nastąpi, z paskiem postępu.
+  Do 60 dni pokazuje „za X dni”, potem „dziś” i „po terminie”. Wpis serwisu/wydatku może przestawić termin;
+  OC przedłuża się o 12 mies. od końca polisy, przegląd – o rok od dnia badania.
 - **Kalkulatory** – koszt podróży i rzeczywiste spalanie.
 - **Kopia danych** – zapis i wczytanie pliku `.json` (Ustawienia).
 

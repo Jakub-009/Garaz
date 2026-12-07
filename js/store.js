@@ -1,4 +1,5 @@
 // Przechowywanie danych: wszystko lokalnie w przeglądarce (localStorage).
+import { addMonths, daysBetween } from './util.js';
 const KEY = 'garaz.v1';
 const SCHEMA = 1;
 
@@ -25,12 +26,37 @@ function idDate(id) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+// --- Przegląd i OC: stałe terminy „ważny do” ---
+export const DOCS = { przeglad: 'Przegląd', oc: 'OC' };
+
+function docTermin(kod, waznyDo = null, id = null) {
+  return { id: id || uid(), rodzaj: 'doc', kod, nazwa: DOCS[kod], waznyDo };
+}
+
+// Zamienia dawne terminy „Przegląd”/„OC” (interwał) na stałe i dokłada brakujące; stałe zawsze na początku.
+function withDocs(list) {
+  const out = [];
+  const docs = {};
+  for (const t of list) {
+    if (t.rodzaj === 'doc' && DOCS[t.kod]) { if (!docs[t.kod]) docs[t.kod] = t; continue; }
+    const n = (t.nazwa || '').trim().toLowerCase();
+    const kod = /^przegl/.test(n) ? 'przeglad' : n === 'oc' ? 'oc' : null;
+    if (kod && !docs[kod]) {
+      const waznyDo = t.stalaData || (t.ostData && t.coMies ? addMonths(t.ostData, t.coMies) : null);
+      docs[kod] = docTermin(kod, waznyDo, t.id);
+      continue;
+    }
+    out.push(t);
+  }
+  return [docs.przeglad || docTermin('przeglad'), docs.oc || docTermin('oc'), ...out];
+}
+
 function normalize(d) {
   const base = empty();
   if (!d || typeof d !== 'object') return base;
   return {
     schema: SCHEMA,
-    vehicles: Array.isArray(d.vehicles) ? d.vehicles.map((v) => ({ terminy: [], ...v, startData: v.startData || idDate(v.id), terminy: Array.isArray(v.terminy) ? v.terminy : [] })) : [],
+    vehicles: Array.isArray(d.vehicles) ? d.vehicles.map((v) => ({ ...v, startData: v.startData || idDate(v.id), terminy: withDocs(Array.isArray(v.terminy) ? v.terminy : []) })) : [],
     entries: Array.isArray(d.entries) ? d.entries : [],
     readings: Array.isArray(d.readings) ? d.readings : [],
     settings: { ...base.settings, ...(d.settings || {}) }
@@ -42,7 +68,11 @@ let data = load();
 function load() {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? normalize(JSON.parse(raw)) : empty();
+    if (!raw) return empty();
+    const d = normalize(JSON.parse(raw));
+    const out = JSON.stringify(d);
+    if (out !== raw) { try { localStorage.setItem(KEY, out); } catch (e) { /* zapisze się przy najbliższej zmianie */ } }
+    return d;
   } catch (e) {
     console.error('Błąd odczytu danych', e);
     return empty();
@@ -89,11 +119,9 @@ export function currentVehicle() {
 export function setCurrentVehicle(id) { data.settings.currentVehicle = id; save(); }
 
 export function defaultTerminy() {
-  return [
-    { id: uid(), nazwa: 'Przegląd', coKm: null, coMies: 12, ostData: null, ostKm: null, stalaData: null },
-    { id: uid(), nazwa: 'OC', coKm: null, coMies: 12, ostData: null, ostKm: null, stalaData: null },
-    { id: uid(), nazwa: 'Olej', coKm: 15000, coMies: 12, ostData: null, ostKm: null, stalaData: null }
-  ];
+  return withDocs([
+    { id: uid(), nazwa: 'Olej', coKm: 10000, coMies: 12, ostData: null, ostKm: null, stalaData: null }
+  ]);
 }
 
 export function upsertVehicle(v) {
@@ -124,7 +152,9 @@ export function upsertEntry(e) {
   const v = vehicle(e.vehicleId);
   for (const tid of ids) {
     const t = v && v.terminy.find((x) => x.id === tid);
-    if (t) {
+    if (t && t.rodzaj === 'doc') {
+      applyDoc(t, e.data);
+    } else if (t) {
       const newer = !t.ostData || e.data >= t.ostData;
       if (newer) {
         t.ostData = e.data;
@@ -134,6 +164,19 @@ export function upsertEntry(e) {
     }
   }
   save();
+}
+
+// Nowa data ważności po wpisie. Bezpieczne przy ponownym zapisie tego samego wpisu.
+function applyDoc(t, date) {
+  if (t.kod === 'oc') {
+    // polisa przedłuża się od końca poprzedniej; jeśli już przedłużona – nic nie rób
+    if (t.waznyDo && daysBetween(date, t.waznyDo) > 60) return;
+    const base = t.waznyDo && Math.abs(daysBetween(date, t.waznyDo)) <= 60 ? t.waznyDo : date;
+    t.waznyDo = addMonths(base, 12);
+  } else {
+    const next = addMonths(date, 12);
+    if (!t.waznyDo || next > t.waznyDo) t.waznyDo = next;
+  }
 }
 
 export function deleteEntry(id) {

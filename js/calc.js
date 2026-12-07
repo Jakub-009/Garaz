@@ -231,16 +231,18 @@ export function expensesPerMonth(v, list) {
 }
 
 // --- terminy ---
-// Zwraca stan terminu: kiedy następny (data i/lub przebieg), ile zostało i jak pilny.
+// Stan terminu: kiedy następny (data i/lub przebieg), ile zostało, jak pilny.
+// Przegląd/OC (rodzaj „doc”) mają tylko datę „ważny do”.
 export function terminInfo(t, odo) {
   const now = today();
-  const nextDate = t.stalaData || (t.ostData && t.coMies ? addMonths(t.ostData, t.coMies) : null);
-  const nextKm = t.ostKm != null && t.coKm ? t.ostKm + t.coKm : null;
+  const doc = t.rodzaj === 'doc';
+  const nextDate = doc ? (t.waznyDo || null) : (t.stalaData || (t.ostData && t.coMies ? addMonths(t.ostData, t.coMies) : null));
+  const nextKm = !doc && t.ostKm != null && t.coKm ? t.ostKm + t.coKm : null;
   const daysLeft = nextDate ? daysBetween(now, nextDate) : null;
   const kmLeft = nextKm != null ? nextKm - odo : null;
 
   if (nextDate == null && nextKm == null) {
-    return { nextDate, nextKm, daysLeft, kmLeft, state: 'none', score: 1e9, label: 'Uzupełnij' };
+    return { nextDate, nextKm, daysLeft, kmLeft, state: 'none', score: 1e9, label: 'Uzupełnij', byKm: false, progress: null };
   }
   // pilność: dni / 30 albo km / 1000 – mniejsza wygrywa
   const sDate = daysLeft != null ? daysLeft / 30 : Infinity;
@@ -251,11 +253,26 @@ export function terminInfo(t, odo) {
   if ((daysLeft != null && daysLeft < 0) || (kmLeft != null && kmLeft <= 0)) state = 'late';
   else if ((daysLeft != null && daysLeft <= 30) || (kmLeft != null && kmLeft <= 1000)) state = 'soon';
 
-  let label;
-  if (byKm) {
-    label = kmLeft <= 0 ? `${fmt(-kmLeft)} km po` : `za ${fmt(kmLeft)} km`;
-  } else {
-    label = daysLeft < 0 ? `minął ${dateLong(nextDate)}` : dateLong(nextDate);
+  const dayLabel = daysLeft == null ? null
+    : daysLeft > 60 ? dateLong(nextDate)
+    : daysLeft > 1 ? `za ${daysLeft} dni`
+    : daysLeft === 1 ? 'jutro'
+    : daysLeft === 0 ? 'dziś'
+    : `${-daysLeft} ${daysLeft === -1 ? 'dzień' : 'dni'} po terminie`;
+  const kmLabel = kmLeft == null ? null : kmLeft > 0 ? `za ${fmt(kmLeft)} km` : `${fmt(-kmLeft)} km po`;
+
+  // ile zostało – obie wartości naraz (ekran Terminy)
+  const restTime = daysLeft == null || daysLeft < 0 ? null : daysLeft >= 60 ? `${Math.round(daysLeft / 30.44)} mies.` : `${daysLeft} ${daysLeft === 1 ? 'dzień' : 'dni'}`;
+  const restKm = kmLeft == null || kmLeft <= 0 ? null : `${fmt(kmLeft)} km`;
+
+  // jaka część interwału minęła (0–1); tylko dla eksploatacji liczonej od ostatniego wykonania
+  let progress = null;
+  if (!doc && !t.stalaData) {
+    const fk = t.coKm && t.ostKm != null ? (odo - t.ostKm) / t.coKm : null;
+    const fd = t.coMies && t.ostData ? daysBetween(t.ostData, now) / (t.coMies * 30.44) : null;
+    const f = Math.max(fk ?? -1, fd ?? -1);
+    if (f >= 0) progress = Math.min(1, f);
   }
-  return { nextDate, nextKm, daysLeft, kmLeft, state, score, label };
+
+  return { nextDate, nextKm, daysLeft, kmLeft, state, score, byKm, label: byKm ? kmLabel : dayLabel, dayLabel, kmLabel, restTime, restKm, progress };
 }
