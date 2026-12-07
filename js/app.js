@@ -2,9 +2,9 @@ import * as S from './store.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
 import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap , isoDate } from './util.js';
-import { entryTotal, servicePositions, odometer, kmPoints, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
+import { entryTotal, servicePositions, odometer, kmPoints, kmAt, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -54,10 +54,61 @@ function toast(msg) {
   toastTimer = setTimeout(() => el.classList.remove('show'), 1800);
 }
 
+// ---------- motyw: jak w telefonie / jasny / ciemny ----------
+function theme() { return S.db().settings.theme || 'auto'; }
+const darkMq = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+function applyTheme() {
+  const t = theme();
+  if (t === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = t;
+  const dark = t === 'dark' || (t === 'auto' && darkMq && darkMq.matches);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', dark ? '#141619' : '#F2F2F0');
+  N.setBarsDark(dark);
+}
+applyTheme();
+if (darkMq && darkMq.addEventListener) darkMq.addEventListener('change', applyTheme);
+
+// ---------- przesuwanie palcem między zakładkami ----------
+// Ekran ustawia `swipe = { next, prev }`. Brzegi ekranu zostawiamy na systemowy gest „wstecz”.
+let swipe = null;
+const EDGE = 32;
+let touch = null;
+document.addEventListener('touchstart', (ev) => {
+  touch = null;
+  if (!swipe || ev.touches.length !== 1 || document.querySelector('.sheet-wrap')) return;
+  const p = ev.touches[0];
+  if (p.clientX < EDGE || p.clientX > window.innerWidth - EDGE) return;
+  const tg = ev.target;
+  if (tg.closest && tg.closest('.noswipe')) return;
+  if (tg === document.activeElement && tg.matches('input, textarea')) return; // przesuwanie kursora w polu
+  touch = { x: p.clientX, y: p.clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener('touchend', (ev) => {
+  if (!touch || !swipe) return;
+  const p = ev.changedTouches[0];
+  const dx = p.clientX - touch.x, dy = p.clientY - touch.y, dt = Date.now() - touch.t;
+  touch = null;
+  if (dt > 700 || Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.8) return;
+  const fn = dx < 0 ? swipe.next : swipe.prev;
+  if (!fn) return;
+  fn();
+  const el = $view.querySelector('[data-slide]');
+  if (el) el.classList.add(dx < 0 ? 'slide-next' : 'slide-prev');
+}, { passive: true });
+document.addEventListener('touchcancel', () => { touch = null; }, { passive: true });
+
+// kolejna/poprzednia pozycja listy (bez zawijania)
+function stepIn(list, cur, d) {
+  const i = list.indexOf(cur) + d;
+  return i >= 0 && i < list.length ? list[i] : null;
+}
+
 function render() {
   const r = parseRoute();
   window.scrollTo(0, 0);
   closeSheet();
+  swipe = null;
   $view.classList.remove('form');
   const views = { start: viewStart, historia: viewHistoria, terminy: viewTerminy, kalkulator: viewKalkulator, ustawienia: viewUstawienia, pojazd: viewPojazd, wpis: (r) => (r.a === 'nowy' || r.a === 'kopia' || r.b === 'edytuj' ? viewWpis(r) : viewPodglad(r)), termin: viewTermin, przebieg: viewPrzebieg };
   (views[r.name] || viewStart)(r);
@@ -83,7 +134,7 @@ function vName(v) { return [v.marka, v.model].filter(Boolean).join(' ') || 'Poja
 function vShort(v) { return v.model || v.marka || 'Pojazd'; }
 
 function avatar(v, cls = '') {
-  return `<div class="avatar ${cls}">${v && v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', cls ? 34 : 24)}</div>`;
+  return `<div class="avatar ${cls} ${v && v.obrazek ? 'img' : ''}">${v && v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', cls ? 34 : 24)}</div>`;
 }
 
 function readsOf(v) { return S.readings(v.id); }
@@ -91,14 +142,15 @@ function odoOf(v, list = S.entries(v.id)) { return odometer(v, list, readsOf(v))
 function ptsOf(v) { return kmPoints(v, S.entries(v.id), readsOf(v)); }
 
 // Nagłówek podstron: nazwa pojazdu jako przycisk zmiany pojazdu
-function vehicleHead(v) {
+function vehicleHead(v, right = '') {
   const meta = [v.rok, v.silnik, km(odoOf(v))].filter(Boolean).join(' · ');
   return `<div class="head">
     ${avatar(v)}
     <div class="head-text">
-      <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="title">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 20) : ''}</button>
+      <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="title">${esc(vName(v))}</span>${icon('chevronDown', 20)}</button>
       <div class="meta">${esc(meta)}</div>
     </div>
+    ${right}
   </div>`;
 }
 
@@ -145,9 +197,9 @@ function hero(v) {
   const spark = sparkline(pts);
   return `<section class="card hero">
     <div class="hero-top">
-      <div class="hero-logo">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 32)}</div>
+      <div class="hero-logo ${v.obrazek ? 'img' : ''}">${v.obrazek ? `<img src="${v.obrazek}" alt="">` : icon('car', 32)}</div>
       <div class="head-text">
-        <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${S.vehicles().length > 1 ? icon('chevronDown', 22) : ''}</button>
+        <button class="vswitch" data-vswitch aria-label="Zmień pojazd"><span class="hero-name">${esc(vName(v))}</span>${icon('chevronDown', 22)}</button>
         <div class="meta">${esc(meta)}</div>
       </div>
     </div>
@@ -185,12 +237,16 @@ function openSheet(html, bind) {
 
 function openVehicleSheet(onPick) {
   const cur = S.currentVehicle();
+  const edit = !onPick; // w formularzu wpisu bez „Edytuj”, żeby nie zgubić wpisanych danych
   openSheet(`<h2 class="sheet-title">Pojazd</h2>
-    ${S.vehicles().map((v) => `<button class="lrow" data-pick="${v.id}">
-        ${avatar(v)}
-        <span class="etext"><span class="etitle">${esc(vName(v))}</span><span class="esub">${esc(km(odoOf(v)))}</span></span>
-        ${cur && v.id === cur.id ? `<span class="chev" style="color:var(--accent)">${icon('check', 22)}</span>` : ''}
-      </button>`).join('')}
+    ${S.vehicles().map((v) => `<div class="lrow vrow">
+        <button class="vpickrow" data-pick="${v.id}">
+          ${avatar(v)}
+          <span class="etext"><span class="etitle">${esc(vName(v))}</span><span class="esub">${esc(km(odoOf(v)))}</span></span>
+          ${cur && v.id === cur.id ? `<span class="chev" style="color:var(--accent)">${icon('check', 22)}</span>` : ''}
+        </button>
+        ${edit ? `<button class="iconbtn" data-editv="${v.id}" aria-label="Edytuj ${esc(vName(v))}">${icon('pencil', 20)}</button>` : ''}
+      </div>`).join('')}
     <button class="lrow" data-addv><span class="ic-l">${icon('plus', 20)}</span><span class="etext"><span class="etitle">Dodaj pojazd</span></span></button>`,
   (w) => {
     w.querySelectorAll('[data-pick]').forEach((b) => b.addEventListener('click', () => {
@@ -198,13 +254,14 @@ function openVehicleSheet(onPick) {
       closeSheet();
       onPick ? onPick(b.dataset.pick) : render();
     }));
+    w.querySelectorAll('[data-editv]').forEach((b) => b.addEventListener('click', () => { closeSheet(); go(`/pojazd/${b.dataset.editv}`); }));
     w.querySelector('[data-addv]').addEventListener('click', () => { closeSheet(); go('/pojazd/nowy'); });
   });
 }
 
 function bindSwitch(onPick) {
   $view.querySelectorAll('[data-vswitch]').forEach((b) => b.addEventListener('click', () => {
-    if (S.vehicles().length > 1) openVehicleSheet(onPick);
+    if (!onPick || S.vehicles().length > 1) openVehicleSheet(onPick);
   }));
 }
 
@@ -316,6 +373,7 @@ function viewStart() {
   $view.innerHTML = `
     ${appBar()}
     <div class="stack">
+      ${notices()}
       ${hero(v)}
       <section class="card">
         <div class="card-head"><h2>Terminy</h2><a class="link" href="#/terminy" data-tab="/terminy">Wszystkie</a></div>
@@ -341,6 +399,23 @@ function viewStart() {
     </div>`;
   bindSwitch();
   $view.querySelector('#upd-km').addEventListener('click', () => openKmSheet(v));
+  const pw = $view.querySelector('#pwa-ok');
+  if (pw) pw.addEventListener('click', () => { S.db().settings.pwaNoteHidden = true; S.save(); render(); });
+}
+
+// Komunikaty na Starcie: nowa wersja, nieudana kopia, wersja przeglądarkowa
+function notices() {
+  const out = [];
+  const st = S.db().settings;
+  if (N.isNative()) {
+    const u = N.updateInfo(VERSION);
+    if (u) out.push(`<section class="card notice">${icon('download', 22)}<div class="ntext"><b>Dostępna wersja ${esc(u.version)}</b><span>Pobierz plik APK i zainstaluj na obecną.</span></div><a class="btn soft small" href="${esc(u.url)}">Pobierz</a></section>`);
+    const ab = st.autoBackup;
+    if (ab && !ab.ok) out.push(`<section class="card notice warn">${icon('x', 22)}<div class="ntext"><b>Nie udało się zapisać kopii</b><span>Automatyczna kopia w Dokumentach nie działa. Zrób kopię ręcznie.</span></div><a class="btn light small" href="#/ustawienia" data-tab="/ustawienia">Ustawienia</a></section>`);
+  } else if (!st.pwaNoteHidden) {
+    out.push(`<section class="card notice">${icon('settings', 22)}<div class="ntext"><b>Wersja w przeglądarce</b><span>Dane są zapisane tylko w tej przeglądarce, osobno od aplikacji na Androida. Przenosisz je kopią (Ustawienia).</span></div><button class="btn light small" id="pwa-ok">OK</button></section>`);
+  }
+  return out.join('');
 }
 
 // ---------- OD ZAKUPU ----------
@@ -397,13 +472,31 @@ function sumPeriodType(list, prefix, typ) {
   return sumPeriod(list.filter((e) => e.typ === typ), prefix);
 }
 
-function viewHistoria() {
-  const v = S.currentVehicle();
-  if (!v) return noVehicle('Historia');
-  const list = S.entries(v.id);
-  const shown = sortEntriesDesc(list.filter((e) => histFilter === 'all' || e.typ === histFilter));
-  const stats = histStats(v, list);
+const HIST_TABS = ['all', 'tank', 'serwis', 'wydatek'];
+let histQuery = '';
+let histSearch = false;
 
+// porównywanie bez wielkości liter i polskich znaków: „plyn” znajdzie „Płyn”
+function fold(x) {
+  return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ł/g, 'l');
+}
+
+function entryText(e) {
+  const typ = { tank: 'tankowanie paliwo', serwis: 'serwis', wydatek: 'wydatek' }[e.typ] || '';
+  const poz = e.typ === 'tank' ? [FUEL_LABEL[e.paliwo] || ''] : servicePositions(e).map((p) => p.nazwa);
+  return fold([typ, entryTitle(e), ...poz, e.warsztat, e.gdzie, e.notatka, dateLong(e.data), e.sam ? 'samemu' : ''].filter(Boolean).join(' '));
+}
+
+function histMatches(list) {
+  const words = fold(histQuery).split(/\s+/).filter(Boolean);
+  const byTab = list.filter((e) => histFilter === 'all' || e.typ === histFilter);
+  if (!words.length) return byTab;
+  return byTab.filter((e) => { const t = entryText(e); return words.every((w) => t.includes(w)); });
+}
+
+function histBody(v, list) {
+  const shown = sortEntriesDesc(histMatches(list));
+  const q = histQuery.trim();
   const groups = [];
   for (const e of shown) {
     const k = (e.data || '').slice(0, 7);
@@ -411,21 +504,48 @@ function viewHistoria() {
     if (!g || g.k !== k) { g = { k, items: [] }; groups.push(g); }
     g.items.push(e);
   }
+  let top = '';
+  if (q) {
+    const total = shown.reduce((a, e) => a + entryTotal(e), 0);
+    top = `<div class="found">${shown.length} ${plural(shown.length, 'wpis', 'wpisy', 'wpisów')}${shown.length ? ` · razem <b>${zlx(total)}</b>` : ''}</div>`;
+  } else {
+    const stats = histStats(v, list);
+    if (stats.length) top = `<div class="tiles">${stats.map(([l, val]) => `<div class="tile"><div class="tl">${l}</div><div class="tv">${esc(val)}</div></div>`).join('')}</div>`;
+  }
+  const emptyText = q ? `Nic nie pasuje do „${esc(q)}”.` : { all: 'Brak wpisów.', tank: 'Brak tankowań.', serwis: 'Brak serwisów.', wydatek: 'Brak wydatków.' }[histFilter];
+  const sums = histFilter !== 'all' || !!q;
+  return top + (groups.length ? groups.map((g) => {
+    const [yy, mm] = g.k.split('-');
+    const sum = sums ? `<b>${zlx(g.items.reduce((a, e) => a + entryTotal(e), 0))}</b>` : '';
+    return `<div class="month"><span>${cap(MONTHS[Number(mm) - 1] || '')} ${yy || ''}</span>${sum}</div>
+      <section class="card" style="padding:6px 18px">${g.items.map(entryRow).join('')}</section>`;
+  }).join('') : `<div class="empty">${emptyText}</div>`);
+}
+
+function viewHistoria() {
+  const v = S.currentVehicle();
+  if (!v) return noVehicle('Historia');
+  const list = S.entries(v.id);
   const f = (id, label) => `<button class="${histFilter === id ? 'on' : ''}" data-f="${id}">${label}</button>`;
-  const emptyText = { all: 'Brak wpisów.', tank: 'Brak tankowań.', serwis: 'Brak serwisów.', wydatek: 'Brak wydatków.' }[histFilter];
+  const searchBtn = `<button class="iconbtn" id="h-search" aria-label="Szukaj">${icon('search', 22)}</button>`;
 
   $view.innerHTML = `
-    ${vehicleHead(v)}
+    ${vehicleHead(v, histSearch ? '' : searchBtn)}
+    ${histSearch ? `<div class="search">${icon('search', 20)}<input id="h-q" type="search" enterkeyhint="search" placeholder="Szukaj, np. olej, myjnia, warsztat" value="${esc(histQuery)}" autocomplete="off"><button class="iconbtn" id="h-qx" aria-label="Zamknij szukanie">${icon('x', 20)}</button></div>` : ''}
     <div class="seg four">${f('all', 'Wszystko')}${f('tank', 'Paliwo')}${f('serwis', 'Serwis')}${f('wydatek', 'Wydatki')}</div>
-    ${stats.length ? `<div class="tiles">${stats.map(([l, val]) => `<div class="tile"><div class="tl">${l}</div><div class="tv">${esc(val)}</div></div>`).join('')}</div>` : ''}
-    ${groups.length ? groups.map((g) => {
-      const [yy, mm] = g.k.split('-');
-      const sum = histFilter === 'all' ? '' : `<b>${zlx(g.items.reduce((a, e) => a + entryTotal(e), 0))}</b>`;
-      return `<div class="month"><span>${cap(MONTHS[Number(mm) - 1] || '')} ${yy || ''}</span>${sum}</div>
-        <section class="card" style="padding:6px 18px">${g.items.map(entryRow).join('')}</section>`;
-    }).join('') : `<div class="empty">${emptyText}</div>`}`;
+    <div id="hbody" data-slide>${histBody(v, list)}</div>`;
   bindSwitch();
-  $view.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { histFilter = b.dataset.f; render(); }));
+  const setTab = (id) => { if (!id) return; histFilter = id; render(); };
+  $view.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => setTab(b.dataset.f)));
+  swipe = { next: () => setTab(stepIn(HIST_TABS, histFilter, 1)), prev: () => setTab(stepIn(HIST_TABS, histFilter, -1)) };
+  const sb = $view.querySelector('#h-search');
+  if (sb) sb.addEventListener('click', () => { histSearch = true; render(); $view.querySelector('#h-q').focus(); });
+  const qi = $view.querySelector('#h-q');
+  if (qi) {
+    qi.addEventListener('input', () => { histQuery = qi.value; $view.querySelector('#hbody').innerHTML = histBody(v, list); });
+    qi.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') qi.blur(); });
+    $view.querySelector('#h-qx').addEventListener('click', () => { histSearch = false; histQuery = ''; render(); });
+  }
 }
 
 // ---------- TERMINY ----------
@@ -479,7 +599,7 @@ function viewTerminy() {
       ${eks.length ? eks.map(({ t, i }) => terminRow(t, i)).join('') : `<div class="esub" style="padding:12px 0">Brak terminów eksploatacji.</div>`}
     </section>
     <div style="padding-top:12px"><button class="btn light" style="width:100%" data-go="/termin/nowy">${icon('plus', 20)}Dodaj termin</button></div>
-    <p class="hint">Termin przestawia się sam, gdy przy wpisie serwisu lub wydatku zaznaczysz „Przestaw termin”.</p>`;
+    <p class="hint">Termin liczy się od nowa, gdy przy wpisie serwisu lub wydatku zaznaczysz go w pytaniu „Czy to był termin z listy?”.</p>`;
   bindSwitch();
 }
 
@@ -505,6 +625,13 @@ function viewTerminDoc(v, src) {
   });
 }
 
+// gotowe terminy: [co ile km, co ile miesięcy]
+const PRESETS = { 'Olej': [10000, 12], 'Olej w skrzyni': [60000, null], 'Płyn hamulcowy': [null, 24], 'Płyn chłodniczy': [null, 48], 'Filtr kabinowy': [15000, 12], 'Rozrząd': [120000, 60], 'Zmiana opon': [null, 6] };
+
+function lastMatchingEntry(v, name) {
+  return sortEntriesDesc(S.entries(v.id).filter((e) => e.typ !== 'tank' && termMatch(name, servicePositions(e).map((p) => p.nazwa))))[0] || null;
+}
+
 function viewTermin(r) {
   const v = S.currentVehicle();
   if (!v) return back();
@@ -514,7 +641,7 @@ function viewTermin(r) {
   if (src.rodzaj === 'doc') return viewTerminDoc(v, src);
   const t = { ...src };
   $view.classList.add('form');
-  const names = ['Olej', 'Olej w skrzyni', 'Płyn hamulcowy', 'Płyn chłodniczy', 'Filtr kabinowy', 'Rozrząd'];
+  const names = Object.keys(PRESETS);
   $view.innerHTML = `
     <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
       <h1 class="title">${isNew ? 'Nowy termin' : 'Termin'}</h1><span class="meta">${esc(vShort(v))}</span></div>
@@ -529,6 +656,7 @@ function viewTermin(r) {
         <label class="field">Ostatnio (data)<input id="t-od" type="date" value="${t.ostData || ''}"></label>
         <label class="field">Ostatnio (km)<input id="t-okm" type="text" inputmode="numeric" value="${t.ostKm ?? ''}"></label>
       </div>
+      <div id="t-hist"></div>
       <label class="field">Albo stała data<input id="t-stala" type="date" value="${t.stalaData || ''}"></label>
       <p class="hint">Liczy się od ostatniego wykonania – co pierwsze nastąpi: km czy miesiące. Stała data ma pierwszeństwo (np. ważność gaśnicy).</p>
     </div>
@@ -536,14 +664,34 @@ function viewTermin(r) {
       ${isNew ? '' : `<button class="btn danger" id="t-del" aria-label="Usuń termin">${icon('trash', 22)}</button>`}
       <button class="btn" id="t-save">Zapisz</button>
     </div></div>`;
+  // „Ostatnio w historii”: najnowszy pasujący wpis, gdy termin nie ma jeszcze danych albo ma starsze
+  const histBox = $view.querySelector('#t-hist');
+  const showHist = () => {
+    const name = $view.querySelector('#t-nazwa').value.trim();
+    const cur = $view.querySelector('#t-od').value;
+    const e = name ? lastMatchingEntry(v, name) : null;
+    if (!e || (cur && cur >= e.data)) { histBox.innerHTML = ''; return; }
+    histBox.innerHTML = `<button type="button" class="histsug" id="t-use">
+      <span class="etext"><span class="esub">Ostatnio w historii</span><span class="etitle">${esc(entryTitle(e))}</span><span class="esub">${esc([dateLong(e.data), e.km != null ? km(e.km) : ''].filter(Boolean).join(' · '))}</span></span>
+      <span class="use">Użyj</span></button>`;
+    histBox.querySelector('#t-use').addEventListener('click', () => {
+      $view.querySelector('#t-od').value = e.data;
+      if (e.km != null) $view.querySelector('#t-okm').value = e.km;
+      histBox.innerHTML = '';
+    });
+  };
+  showHist();
+  $view.querySelector('#t-nazwa').addEventListener('input', showHist);
+  $view.querySelector('#t-od').addEventListener('change', showHist);
   $view.querySelectorAll('[data-n]').forEach((b) => b.addEventListener('click', () => {
     const n = b.dataset.n;
     $view.querySelector('#t-nazwa').value = n;
-    const preset = { 'Olej': [10000, 12], 'Olej w skrzyni': [60000, null], 'Płyn hamulcowy': [null, 24], 'Płyn chłodniczy': [null, 48], 'Filtr kabinowy': [15000, 12], 'Rozrząd': [120000, 60] }[n];
+    const preset = PRESETS[n];
     if (preset) {
       $view.querySelector('#t-km').value = preset[0] ?? '';
       $view.querySelector('#t-mies').value = preset[1] ?? '';
     }
+    showHist();
   }));
   $view.querySelector('#t-save').addEventListener('click', () => {
     const val = (id) => $view.querySelector(id).value.trim();
@@ -677,6 +825,36 @@ function costsCard(v) {
   </section>`;
 }
 
+// Rok po roku: każda kategoria osobno, bez wspólnej sumy; km z odczytów (≈ gdy częściowo szacowane)
+function yearsCard(v) {
+  const list = S.entries(v.id);
+  const years = [...new Set(list.map((e) => (e.data || '').slice(0, 4)).filter(Boolean))].sort().reverse();
+  if (!years.length) return '';
+  const pts = ptsOf(v).filter((p) => p.data).sort((a, b) => (a.data < b.data ? -1 : 1));
+  const kmYear = (y) => {
+    if (pts.length < 2) return null;
+    const first = pts[0].data, last = pts[pts.length - 1].data;
+    const a0 = `${Number(y) - 1}-12-31`, b0 = `${y}-12-31`;
+    const a = a0 < first ? first : a0, b = b0 > last ? last : b0;
+    if (a >= b) return null;
+    const ka = kmAt(pts, a), kb = kmAt(pts, b);
+    if (!ka || !kb) return null;
+    return { km: Math.round(kb.km - ka.km), approx: !(ka.exact && kb.exact) || a !== a0 || b !== b0 };
+  };
+  const n = (x) => (x ? fmt(Math.round(x)) : '<span class="esub">—</span>');
+  const cur = String(new Date().getFullYear());
+  return `<section class="card" style="padding:10px 18px">
+    <div class="card-head" style="padding-top:4px"><h2>Rok po roku</h2><span class="esub">zł</span></div>
+    <div class="yrow yh"><span></span><span>Paliwo</span><span>Serwis</span><span>Wydatki</span></div>
+    ${years.map((y) => {
+      const k = kmYear(y);
+      const sub = k && k.km > 0 ? `${k.approx ? '≈ ' : ''}${fmt(k.km)} km` : (y === cur ? 'do dziś' : '');
+      return `<div class="yrow"><span class="yy">${y}${sub ? `<small>${sub}</small>` : ''}</span>
+        <span>${n(sumPeriodType(list, y, 'tank'))}</span><span>${n(sumPeriodType(list, y, 'serwis'))}</span><span>${n(sumPeriodType(list, y, 'wydatek'))}</span></div>`;
+    }).join('')}
+  </section>`;
+}
+
 function viewPrzebieg() {
   const v = S.currentVehicle();
   if (!v) return back();
@@ -704,6 +882,7 @@ function viewPrzebieg() {
         ${own.perYear != null ? `<div class="trow"><span class="name">Rocznie</span><span class="eamt">${own.days < 365 ? '≈ ' : ''}${fmt(Math.round(own.perYear / 100) * 100)} km</span></div>` : ''}
       </section>` : ''}
       ${costsCard(v)}
+      ${yearsCard(v)}
       ${months.length ? `<section class="card" style="padding:10px 18px">
         <div class="card-head" style="padding-top:4px"><h2>Przejechane</h2></div>
         ${months.map((m) => { const [y, mm] = m.m.split('-'); return `<div class="trow"><span class="name">${cap(MONTHS[Number(mm) - 1])} ${y}</span><span class="eamt">${m.approx ? '≈ ' : ''}${fmt(m.diff)} km</span></div>`; }).join('')}
@@ -742,14 +921,40 @@ function viewUstawienia() {
       </section>
       ${N.isNative() ? notifyCard() : ''}
       <section class="card" style="padding:12px 18px">
+        <div class="card-head"><h2>Wygląd</h2></div>
+        <div class="choice three" style="padding:4px 0 6px">${[['auto', 'Auto'], ['light', 'Jasny'], ['dark', 'Ciemny']].map(([k, l]) => `<button type="button" class="${theme() === k ? 'on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div>
+        <div class="esub wrap">Auto – jasny albo ciemny, tak jak w telefonie.</div>
+      </section>
+      <section class="card" style="padding:12px 18px">
         <div class="card-head"><h2>Kopia danych</h2></div>
-        <div class="esub wrap" style="padding-bottom:6px">Dane są zapisane tylko w tym telefonie. ${last ? `Ostatnia kopia: ${dateLong(last.slice(0, 10))}.` : 'Kopii jeszcze nie było.'}</div>
+        <div class="esub wrap" style="padding-bottom:6px">${N.isNative() ? 'Dane są zapisane tylko w tym telefonie.' : 'To wersja w przeglądarce: dane są tylko w tej przeglądarce, osobno od aplikacji na Androida.'} ${last ? `Ostatnia kopia poza telefonem: ${dateLong(last.slice(0, 10))}.` : 'Kopii poza telefonem jeszcze nie było.'}</div>
+        ${N.isNative() ? autoBackupRow() : ''}
         <button class="lrow" id="exp"><span class="ic-l">${icon('download', 20)}</span><span class="etext"><span class="etitle">Zapisz kopię</span><span class="esub wrap">${N.isNative() ? 'Plik .json – wyślij na Dysk Google, do plików albo mailem' : 'Plik .json do schowania w chmurze lub na komputerze'}</span></span></button>
         <button class="lrow" id="imp"><span class="ic-l">${icon('upload', 20)}</span><span class="etext"><span class="etitle">Wczytaj kopię</span><span class="esub wrap">Zastępuje obecne dane</span></span></button>
         <input type="file" id="impfile" accept="application/json,.json" hidden>
       </section>
       <p class="hint" style="text-align:center">Garaż ${VERSION}${N.isNative() ? ' · aplikacja' : ''}</p>
+      ${N.canCheckUpdates() ? `<button class="btn light small" id="upd-check" style="align-self:center">Sprawdź aktualizację</button>` : ''}
     </div>`;
+  $view.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', () => { S.db().settings.theme = b.dataset.theme; S.save(); applyTheme(); render(); }));
+  const uc = $view.querySelector('#upd-check');
+  if (uc) uc.addEventListener('click', async () => {
+    uc.disabled = true; uc.textContent = 'Sprawdzam…';
+    try {
+      await N.checkUpdate(VERSION, { force: true });
+      const u = N.updateInfo(VERSION);
+      if (u) { go('/start'); } else { uc.textContent = 'Masz najnowszą wersję'; }
+    } catch (e) {
+      uc.disabled = false; uc.textContent = 'Sprawdź aktualizację';
+      toast('Brak połączenia z GitHubem');
+    }
+  });
+  const ab = $view.querySelector('#ab-now');
+  if (ab) ab.addEventListener('click', async () => {
+    const r = await N.autoBackup({ force: true });
+    toast(r && r.ok ? 'Kopia zapisana w Dokumentach' : 'Nie udało się zapisać kopii');
+    render();
+  });
   $view.querySelector('#exp').addEventListener('click', async () => {
     if (N.isNative()) {
       try { await N.shareBackup(`garaz-kopia-${today()}.json`, S.exportJson()); render(); }
@@ -776,6 +981,7 @@ function viewUstawienia() {
       const n = (d.vehicles || []).length, m = (d.entries || []).length;
       if (!confirm(`Wczytać kopię (${n} pojazdy, ${m} wpisów)? Obecne dane zostaną zastąpione.`)) return;
       S.replaceAll(d);
+      applyTheme();
       kalk.vehId = null;
       toast('Wczytano kopię');
       render();
@@ -786,31 +992,63 @@ function viewUstawienia() {
   if (N.isNative()) bindNotifyCard();
 }
 
+function autoBackupRow() {
+  const ab = S.db().settings.autoBackup;
+  const sub = !ab ? 'Co tydzień przy otwarciu aplikacji. Plik zostaje nawet po odinstalowaniu.'
+    : ab.ok ? `Ostatnia: ${dateLong(ab.last)} · co tydzień, 4 ostatnie pliki`
+    : `<b style="color:var(--late-text)">Błąd: ${esc(ab.err || '')}</b>`;
+  return `<button class="lrow" id="ab-now"><span class="ic-l">${icon(ab && !ab.ok ? 'x' : 'check', 20)}</span><span class="etext"><span class="etitle">Kopia w telefonie: Dokumenty/${N.AUTO_DIR}</span><span class="esub wrap">${sub}</span></span></button>`;
+}
+
 // ---------- POWIADOMIENIA (tylko aplikacja) ----------
 function notifyCard() {
   const cfg = N.notifySettings();
   const hours = [];
   for (let h = 6; h <= 22; h++) hours.push(`<option value="${h}" ${cfg.hour === h ? 'selected' : ''}>${h}:00</option>`);
+  const sw = (id, on, label, hint) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" id="${id}"><span class="st"><span class="sl">${label}</span>${hint ? `<span class="sh">${hint}</span>` : ''}</span><span class="track"></span></button>`;
+  const BEF = { 30: 'Miesiąc przed', 7: 'Tydzień przed', 1: 'Dzień przed', 0: 'W dniu' };
+  const sub = (label) => `<div class="nsub">${label}</div>`;
   return `<section class="card" style="padding:12px 18px">
     <div class="card-head"><h2>Powiadomienia</h2></div>
-    <div class="switches" style="padding:0;background:none"><button type="button" class="switch" role="switch" aria-checked="${!!cfg.on}" id="n-on"><span class="st"><span class="sl">Przypomnienia o terminach</span><span class="sh">30 dni i 7 dni przed oraz w dniu terminu</span></span><span class="track"></span></button></div>
-    ${cfg.on ? `<label class="field" style="margin:6px 0 4px">Godzina przypomnień<select id="n-hour">${hours.join('')}</select></label>
+    <div class="switches flat">${sw('n-on', cfg.on, 'Powiadomienia', 'Najwyżej jedno dziennie, z listą spraw')}</div>
+    ${cfg.on ? `
+    <label class="field" style="margin:6px 0 4px">Godzina<select id="n-hour">${hours.join('')}</select></label>
+    ${sub('Terminy: kiedy przypominać')}
+    <div class="choice small">${N.BEFORE.map((d) => `<button type="button" class="${cfg.before.includes(d) ? 'on' : ''}" data-before="${d}" aria-pressed="${cfg.before.includes(d)}">${BEF[d]}</button>`).join('')}</div>
+    <div class="switches flat">${sw('n-late', cfg.late, 'Po terminie', 'Co tydzień, do 4 razy, aż wpiszesz serwis lub nową datę')}</div>
+    ${sub('Przebieg: przypomnij, gdy nie wpisany od')}
+    <div class="choice small">${[[14, '2 tygodni'], [30, 'miesiąca'], [0, 'Wyłączone']].map(([d, l]) => `<button type="button" class="${cfg.kmDays === d ? 'on' : ''}" data-kmdays="${d}">${l}</button>`).join('')}</div>
+    <div class="switches flat">
+      ${sw('n-backup', cfg.backup, 'Kopia poza telefonem', 'Gdy przez 30 dni nie było kopii na Dysku, w mailu itp.')}
+      ${sw('n-sum', cfg.summary, 'Podsumowanie miesiąca', '1. dnia: koszty z poprzedniego miesiąca')}
+    </div>
+    <p class="hint" style="padding:4px 0 0">Powiadomienia można wyłączyć dla jednego pojazdu w jego ustawieniach. Godzina jest przybliżona – telefon może je opóźnić.</p>
     <div class="esub" id="n-status" style="padding:6px 0;white-space:normal"></div>
-    <button class="lrow" id="n-test"><span class="ic-l">${icon('check', 20)}</span><span class="etext"><span class="etitle">Wyślij próbne powiadomienie</span></span></button>` : ''}
+    <button class="lrow" id="n-test"><span class="ic-l">${icon('bell', 20)}</span><span class="etext"><span class="etitle">Wyślij próbne powiadomienie</span></span></button>` : ''}
   </section>`;
 }
 
 function bindNotifyCard() {
   const cfg = N.notifySettings();
   const q = (x) => $view.querySelector(x);
+  const keep = () => { const y = window.scrollY; S.save(); render(); window.scrollTo(0, y); };
   q('#n-on').addEventListener('click', async () => {
     cfg.on = !cfg.on;
     if (cfg.on && (await N.permissionState()) !== 'granted') await N.askPermission();
-    S.save();
-    render();
+    keep();
   });
   const hour = q('#n-hour');
   if (hour) hour.addEventListener('change', () => { cfg.hour = Number(hour.value); S.save(); toast('Zapisano'); });
+  $view.querySelectorAll('[data-before]').forEach((b) => b.addEventListener('click', () => {
+    const d = Number(b.dataset.before);
+    cfg.before = cfg.before.includes(d) ? cfg.before.filter((x) => x !== d) : [...cfg.before, d].sort((a, c) => c - a);
+    keep();
+  }));
+  $view.querySelectorAll('[data-kmdays]').forEach((b) => b.addEventListener('click', () => { cfg.kmDays = Number(b.dataset.kmdays); keep(); }));
+  [['#n-late', 'late'], ['#n-backup', 'backup'], ['#n-sum', 'summary']].forEach(([id, k]) => {
+    const el = q(id);
+    if (el) el.addEventListener('click', () => { cfg[k] = !cfg[k]; keep(); });
+  });
   const test = q('#n-test');
   if (test) test.addEventListener('click', async () => {
     if ((await N.permissionState()) !== 'granted' && (await N.askPermission()) !== 'granted') { render(); return; }
@@ -887,7 +1125,8 @@ function viewPojazd(r) {
           <label class="field">Cena (zł)<input id="p-zkwota" type="text" inputmode="decimal" value="${v.zakupKwota != null ? inputNum(v.zakupKwota) : ''}"></label>
         </div>
         <label class="field">Przebieg przy zakupie (km)<input id="p-zkm" type="text" inputmode="numeric" value="${v.zakupKm ?? ''}"></label>
-        <div class="switches" style="margin-top:6px"><button type="button" class="switch" role="switch" aria-checked="${!v.bezDok}" id="p-dok"><span class="st"><span class="sl">Przegląd i OC</span><span class="sh">Wyłącz, jeśli pojazd nie jest zarejestrowany</span></span><span class="track"></span></button></div>
+        <div class="switches" style="margin-top:6px"><button type="button" class="switch" role="switch" aria-checked="${!v.bezDok}" id="p-dok"><span class="st"><span class="sl">Przegląd i OC</span><span class="sh">Wyłącz, jeśli pojazd nie jest zarejestrowany</span></span><span class="track"></span></button>
+          ${N.isNative() ? `<button type="button" class="switch" role="switch" aria-checked="${v.notify !== false}" id="p-not"><span class="st"><span class="sl">Powiadomienia</span><span class="sh">Terminy i przebieg tego pojazdu, np. wyłącz poza sezonem</span></span><span class="track"></span></button>` : ''}</div>
       </div>
       <div class="actions"><div class="actions-in">
         ${isNew ? '' : `<button class="btn danger" id="p-del" aria-label="Usuń pojazd">${icon('trash', 22)}</button>`}
@@ -915,6 +1154,7 @@ function viewPojazd(r) {
     });
     if (q('#p-imgdel')) q('#p-imgdel').addEventListener('click', () => { keep(); v.obrazek = null; draw(); });
     q('#p-dok').addEventListener('click', () => { keep(); v.bezDok = !v.bezDok; draw(); });
+    if (q('#p-not')) q('#p-not').addEventListener('click', () => { keep(); v.notify = v.notify === false; draw(); });
     q('#p-save').addEventListener('click', () => {
       keep();
       if (!v.marka && !v.model) { toast('Podaj markę lub model'); return; }
@@ -979,7 +1219,7 @@ function viewPodglad(r) {
       </section>
       ${details}
       ${terms.length || e.notatka ? `<section class="card dcard">
-        ${terms.length ? row('Przestawione terminy', esc(terms.join(', '))) : ''}
+        ${terms.length ? row('Terminy liczone od tego wpisu', esc(terms.join(', '))) : ''}
         ${e.notatka ? `<div class="dnote"><span class="dl">Notatka</span>${esc(e.notatka)}</div>` : ''}
       </section>` : ''}
     </div>
@@ -1038,16 +1278,23 @@ function priceHint(v) {
 }
 
 // Dopasowanie terminu do opisu z uwzględnieniem odmiany: „Płyn hamulcowy” ↔ „wymiana płynu hamulcowego”
-function matchTermins(v, texts) {
-  const words = (s) => (s || '').toLowerCase().split(/[^a-ząćęłńóśźż0-9]+/).filter(Boolean);
+// Słowa w nazwie terminu, które nic nie mówią („Zmiana opon” ma pasować do „Opony zimowe”)
+const TERM_STOP = ['wymiana', 'zmiana', 'kontrola', 'sprawdzenie', 'serwis', 'przegląd'];
+
+function termMatch(name, texts) {
+  const words = (x) => (x || '').toLowerCase().split(/[^a-ząćęłńóśźż0-9]+/).filter(Boolean);
   const ts = texts.map(words).filter((w) => w.length);
-  return visibleTerminy(v).filter((t) => {
-    const tw = words(t.nazwa);
-    if (!tw.length) return false;
-    return ts.some((w) => tw.every((x) => (x.length < 4
-      ? w.includes(x)
-      : w.some((y) => y.startsWith(x.slice(0, Math.max(4, x.length - 2)))))));
-  }).map((t) => t.id);
+  let tw = words(name);
+  const core = tw.filter((x) => !TERM_STOP.includes(x));
+  if (core.length) tw = core;
+  if (!tw.length) return false;
+  return ts.some((w) => tw.every((x) => (x.length < 4
+    ? w.includes(x)
+    : w.some((y) => y.startsWith(x.slice(0, Math.max(4, x.length - 2)))))));
+}
+
+function matchTermins(v, texts) {
+  return visibleTerminy(v).filter((t) => termMatch(t.nazwa, texts)).map((t) => t.id);
 }
 
 function viewWpis(r) {
@@ -1080,6 +1327,10 @@ function viewWpis(r) {
   $view.classList.add('form');
 
   const texts = () => e.pozycje.map((p) => p.nazwa);
+  const terminHint = () => `Zaznacz, a następny termin policzy się od tego wpisu (${[dateLong(e.data), e.km != null ? km(e.km) : ''].filter(Boolean).join(', ')}).`;
+  const updTerminHint = () => { const h = q('#w-thint'); if (h) h.textContent = terminHint(); };
+  const TYPES = ['tank', 'serwis', 'wydatek'];
+  const setTyp = (t) => { if (!t) return; e.typ = t; autoTermins(S.vehicle(e.vehicleId)); draw(); };
   const autoTermins = (v) => { if (!terminTouched) e.terminIds = matchTermins(v, texts()); };
   if (isCopy && e.typ !== 'tank') autoTermins(S.vehicle(e.vehicleId));
 
@@ -1088,10 +1339,11 @@ function viewWpis(r) {
     const list = S.entries(v.id).filter((x) => x.id !== e.id);
     const odo = odometer(v, list, readsOf(v));
     const tab = (t, l) => `<button class="${e.typ === t ? 'on' : ''}" data-typ="${t}">${l}</button>`;
-    const kmField = (opt) => `<label class="field">Przebieg (km)<input id="w-km" type="text" inputmode="numeric" value="${e.km ?? ''}" placeholder="${opt ? 'opcjonalnie' : fmt(odo)}"></label>`;
+    const kmField = (opt) => `<label class="field">Przebieg (km)<input id="w-km" type="text" inputmode="numeric" value="${e.km ?? ''}" placeholder="${opt ? 'opcjonalnie' : `ostatnio ${fmt(odo)}`}"></label>`;
     const dateField = `<label class="field">Data<input id="w-data" type="date" value="${e.data}"></label>`;
     const chips = (items, attr) => items.length ? `<div class="chips">${items.map((s) => `<button type="button" class="chip" ${attr}="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '';
-    const terminChoice = () => visibleTerminy(v).length ? `<div class="field">Przestaw termin
+    const terminChoice = () => visibleTerminy(v).length ? `<div class="field">Czy to był termin z listy?
+        <span class="fhint" id="w-thint">${esc(terminHint())}</span>
         <div class="choice">${visibleTerminy(v).map((t) => `<button type="button" class="${e.terminIds.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" aria-pressed="${e.terminIds.includes(t.id)}">${esc(t.nazwa)}</button>`).join('')}</div></div>` : '';
     const note = `<label class="field">Notatka<input id="w-note" type="text" value="${esc(e.notatka || '')}" placeholder="opcjonalnie"></label>`;
     const sw = (id, on, label, hint) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" id="${id}"><span class="st"><span class="sl">${label}</span>${hint ? `<span class="sh">${hint}</span>` : ''}</span><span class="track"></span></button>`;
@@ -1145,7 +1397,7 @@ function viewWpis(r) {
         <h1 class="title">${isCopy ? 'Kopia wpisu' : isNew ? 'Nowy wpis' : 'Edycja wpisu'}</h1>
         ${isNew && S.vehicles().length > 1 ? `<button class="vpick small" data-vswitch>${esc(vShort(v))}${icon('chevronDown', 18)}</button>` : `<span class="meta">${esc(vShort(v))}</span>`}</div>
       ${isNew ? `<div class="seg">${tab('tank', 'Tankowanie')}${tab('serwis', 'Serwis')}${tab('wydatek', 'Wydatek')}</div>` : ''}
-      <div class="form-body">${body}</div>
+      <div class="form-body" data-slide>${body}</div>
       <div class="actions"><div class="actions-in">
         ${isNew ? '' : `<button class="btn danger" id="w-del" aria-label="Usuń wpis">${icon('trash', 22)}</button>`}
         <button class="btn" id="w-save">Zapisz</button>
@@ -1168,7 +1420,8 @@ function viewWpis(r) {
   };
 
   const bind = (v) => {
-    $view.querySelectorAll('[data-typ]').forEach((b) => b.addEventListener('click', () => { e.typ = b.dataset.typ; autoTermins(v); draw(); }));
+    $view.querySelectorAll('[data-typ]').forEach((b) => b.addEventListener('click', () => setTyp(b.dataset.typ)));
+    swipe = isNew ? { next: () => setTyp(stepIn(TYPES, e.typ, 1)), prev: () => setTyp(stepIn(TYPES, e.typ, -1)) } : null;
     bindSwitch((id) => {
       e.vehicleId = id;
       const nv = S.vehicle(e.vehicleId);
@@ -1186,8 +1439,8 @@ function viewWpis(r) {
       draw();
     }));
     const on = (id, fn, ev = 'input') => { const el = q(id); if (el) el.addEventListener(ev, fn); };
-    on('#w-data', (x) => { e.data = x.target.value || today(); });
-    on('#w-km', (x) => { const n = num(x.target.value); e.km = n == null ? null : Math.round(n); });
+    on('#w-data', (x) => { e.data = x.target.value || today(); updTerminHint(); });
+    on('#w-km', (x) => { const n = num(x.target.value); e.km = n == null ? null : Math.round(n); updTerminHint(); });
     on('#w-note', (x) => { e.notatka = x.target.value; });
     on('#w-litry', (x) => { e.litry = x.target.value; if (lastMoney === 'kwota') recalcCena(); else recalcKwota(); });
     on('#w-cena', (x) => { e.cena = x.target.value; lastMoney = 'cena'; recalcKwota(); });
@@ -1285,6 +1538,13 @@ function viewWpis(r) {
         if (!entryTotal(out)) { toast('Podaj kwotę'); return; }
       }
     }
+    if (e.typ === 'tank' && out.km == null) {
+      if (!confirm('Bez przebiegu nie policzy się spalanie ani koszt na 100 km. Zapisać bez przebiegu?')) { const k = q('#w-km'); if (k) k.focus(); return; }
+    }
+    if (out.km != null) {
+      const before = S.entries(v.id).filter((x) => x.id !== out.id && x.km != null && x.data && x.data <= out.data).reduce((m, x) => Math.max(m, x.km), -Infinity);
+      if (out.km < before && !confirm(`Przebieg ${fmt(out.km)} km jest mniejszy niż we wcześniejszym wpisie (${fmt(before)} km). Zapisać mimo to?`)) { const k = q('#w-km'); if (k) k.focus(); return; }
+    }
     S.upsertEntry(out);
     toast('Zapisano');
     back();
@@ -1311,9 +1571,26 @@ if (N.isNative()) {
     onResume: () => {
       if (['start', 'historia', 'terminy', 'przebieg'].includes(parseRoute().name) && !document.querySelector('.sheet-wrap')) render();
       N.rescheduleSoon();
+      background();
     }
   });
-  const first = !S.db().settings.notify;
+  // kopia do Dokumentów i sprawdzenie nowej wersji – po starcie, bez blokowania ekranu
+  const background = () => setTimeout(async () => {
+    const before = JSON.stringify([S.db().settings.autoBackup && S.db().settings.autoBackup.ok, N.updateInfo(VERSION)]);
+    try { await N.autoBackup(); } catch (e) { console.error(e); }
+    try { await N.checkUpdate(VERSION); } catch (e) { /* bez internetu – spróbujemy później */ }
+    const after = JSON.stringify([S.db().settings.autoBackup && S.db().settings.autoBackup.ok, N.updateInfo(VERSION)]);
+    if (before !== after && parseRoute().name === 'start' && !document.querySelector('.sheet-wrap')) render();
+  }, 2500);
+  background();
+  N.onNotificationTap((x) => {
+    if (x.vehicleId && S.vehicle(x.vehicleId)) S.setCurrentVehicle(x.vehicleId);
+    if (x.route) go(x.route);
+    if (x.open === 'km' && S.currentVehicle()) setTimeout(() => openKmSheet(S.currentVehicle()), 300);
+  });
+  const st0 = S.db().settings;
+  if (!st0.firstUse) st0.firstUse = today();
+  const first = !st0.notify;
   N.notifySettings();
   if (first) {
     S.save();

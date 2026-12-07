@@ -104,6 +104,11 @@ export function replaceAll(newData) {
   save();
 }
 
+// Kopia do pliku bez zmiany „ostatniej kopii poza telefonem” (automatyczna kopia w Dokumentach)
+export function backupJson() {
+  return JSON.stringify({ app: 'garaz', exportedAt: new Date().toISOString(), auto: true, ...data }, null, 2);
+}
+
 export function exportJson() {
   data.settings.lastExport = new Date().toISOString();
   save();

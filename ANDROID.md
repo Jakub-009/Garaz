@@ -56,16 +56,37 @@ Wersja w przeglądarce działa dalej, ale to dwie osobne kopie danych – wpisuj
 
 ## Powiadomienia
 
-- Przegląd, OC i terminy z datą: 30 dni przed, 7 dni przed i w dniu terminu, o wybranej godzinie (Ustawienia).
-- Kilka terminów tego samego dnia = jedno powiadomienie z listą.
-- Terminy liczone w km (np. olej): przypomnienie ok. tydzień przed limitem, wyliczone ze średniego przebiegu –
-  im częściej aktualizujesz przebieg, tym trafniej.
-- Przypomnienia mogą przyjść kilka minut po ustawionej godzinie – Android grupuje je, żeby oszczędzać baterię.
-- Po każdym zapisie w aplikacji lista przypomnień układa się od nowa.
+Ustawienia → Powiadomienia. Przychodzi **najwyżej jedno dziennie** (o wybranej godzinie), z listą wszystkich spraw.
+Dotknięcie otwiera właściwe miejsce: termin, okienko przebiegu albo Ustawienia.
+
+- **Terminy** – do wyboru: miesiąc przed, tydzień przed, dzień przed, w dniu. Domyślnie miesiąc, tydzień i w dniu.
+- **Po terminie** – co tydzień, do 4 razy, aż wpiszesz serwis albo nową datę.
+- **Terminy w km** (np. olej) – ok. tydzień przed limitem, wyliczone ze średniego przebiegu;
+  im częściej wpisujesz przebieg, tym trafniej. Po przekroczeniu limitu – jak „po terminie”.
+- **Przebieg** – gdy przez 2 tygodnie (albo miesiąc) nie było żadnego przebiegu: ani z tankowania,
+  ani z serwisu, ani wpisanego ręcznie.
+- **Kopia poza telefonem** – gdy przez 30 dni nie było kopii wysłanej na Dysk, mailem itp.
+- **Podsumowanie miesiąca** – 1. dnia: koszty z poprzedniego miesiąca. Domyślnie wyłączone.
+- Dla jednego pojazdu można wyłączyć wszystko (ustawienia pojazdu → Powiadomienia), np. quad poza sezonem.
+- Przypomnienia mogą przyjść kilkanaście minut po ustawionej godzinie – Android grupuje je, żeby oszczędzać baterię.
+- Po każdym zapisie i otwarciu aplikacji lista przypomnień układa się od nowa.
+
+## Kopia automatyczna
+
+Przy otwarciu aplikacji, jeśli od poprzedniej minęło 7 dni, zapisuje się plik w **Dokumenty/Garaż**
+(4 ostatnie pliki). Ten plik zostaje nawet po odinstalowaniu aplikacji – po ponownej instalacji
+wczytasz go przez **Ustawienia → Wczytaj kopię**. Nie chroni przed zgubieniem telefonu – od tego jest
+„Zapisz kopię” (Dysk Google, mail).
+
+## Sprawdzanie aktualizacji
+
+Aplikacja raz na 12 godzin sprawdza na GitHubie (zakładka Releases tego repozytorium), czy jest nowszy APK.
+Jeśli tak – na Starcie pojawia się „Dostępna wersja…” z przyciskiem Pobierz. Można też sprawdzić ręcznie
+na dole Ustawień. Repozytorium musi być publiczne (tak jak przy GitHub Pages).
 
 ## Aktualizacja aplikacji
 
 1. Wgraj zmienione pliki do repozytorium.
-2. Zmień numer wersji w `package.json` (pole `"version"`), np. na `1.9.0`.
+2. Zmień numer wersji w `package.json` (pole `"version"`) i w `js/app.js` (`VERSION`), np. na `1.9.1`.
 3. **Actions → Android APK → Run workflow**.
 4. Pobierz nowy APK i zainstaluj na starą wersję – dane zostają.

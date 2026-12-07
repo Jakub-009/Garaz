@@ -1,7 +1,8 @@
 // Dostosowuje wygenerowany projekt Androida (folder android/):
 //  - numer i nazwa wersji (z package.json i numeru budowania),
 //  - podpis wydania kluczem z sekretów GitHuba,
-//  - ikonka powiadomień na pasku stanu.
+//  - ikonka powiadomień na pasku stanu,
+//  - uprawnienia do zapisu kopii w Dokumentach (Android 10 i starsze).
 // Można uruchamiać wiele razy – zmiany nie dublują się.
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 
@@ -57,5 +58,19 @@ writeFileSync(`${drawable}/ic_stat_garaz.xml`, `<?xml version="1.0" encoding="ut
     </group>
 </vector>
 `);
+
+// Kopia do Dokumentów: na Androidzie 10 i starszych potrzebne uprawnienie do pamięci
+const manifestPath = 'android/app/src/main/AndroidManifest.xml';
+let m = readFileSync(manifestPath, 'utf8');
+if (!m.includes('WRITE_EXTERNAL_STORAGE')) {
+  m = m.replace('<uses-permission android:name="android.permission.INTERNET" />', `<uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />`);
+}
+if (!m.includes('requestLegacyExternalStorage')) {
+  m = m.replace('<application', '<application\n        android:requestLegacyExternalStorage="true"');
+}
+if (!m.includes('WRITE_EXTERNAL_STORAGE') || !m.includes('requestLegacyExternalStorage')) throw new Error('Nie udało się dopisać uprawnień do AndroidManifest.xml.');
+writeFileSync(manifestPath, m);
 
 console.log(`Android: wersja ${versionName} (${versionCode}), podpis i ikonka powiadomień gotowe.`);
