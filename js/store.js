@@ -81,6 +81,9 @@ function load() {
 
 export function db() { return data; }
 
+const listeners = [];
+export function onSave(fn) { listeners.push(fn); }
+
 export function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
@@ -91,6 +94,7 @@ export function save() {
   if (navigator.storage && navigator.storage.persist) {
     navigator.storage.persisted().then((p) => { if (!p) navigator.storage.persist(); }).catch(() => {});
   }
+  listeners.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
 }
 
 export function replaceAll(newData) {

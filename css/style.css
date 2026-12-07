@@ -327,3 +327,6 @@ a { color: inherit; text-decoration: none; }
 .tbar span { display: block; height: 100%; border-radius: 2px; background: #9CA09B; }
 .tbar.soon span { background: #D9921A; }
 .tbar.late span { background: var(--late-text); }
+
+.card .field select { background-color: var(--bg); }
+.esub.wrap { white-space: normal; }

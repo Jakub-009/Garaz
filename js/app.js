@@ -1,9 +1,10 @@
 import * as S from './store.js';
+import * as N from './native.js';
 import { icon } from './icons.js';
-import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap } from './util.js';
+import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap , isoDate } from './util.js';
 import { entryTotal, servicePositions, odometer, kmPoints, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -739,16 +740,22 @@ function viewUstawienia() {
           </button>`).join('')}
         <button class="lrow" data-go="/pojazd/nowy"><span class="ic-l">${icon('plus', 20)}</span><span class="etext"><span class="etitle">Dodaj pojazd</span></span></button>
       </section>
+      ${N.isNative() ? notifyCard() : ''}
       <section class="card" style="padding:12px 18px">
         <div class="card-head"><h2>Kopia danych</h2></div>
-        <div class="esub" style="padding-bottom:6px">Dane są zapisane tylko w tym telefonie. ${last ? `Ostatnia kopia: ${dateLong(last.slice(0, 10))}.` : 'Kopii jeszcze nie było.'}</div>
-        <button class="lrow" id="exp"><span class="ic-l">${icon('download', 20)}</span><span class="etext"><span class="etitle">Zapisz kopię</span><span class="esub">Plik .json do schowania w chmurze lub na komputerze</span></span></button>
-        <button class="lrow" id="imp"><span class="ic-l">${icon('upload', 20)}</span><span class="etext"><span class="etitle">Wczytaj kopię</span><span class="esub">Zastępuje obecne dane</span></span></button>
+        <div class="esub wrap" style="padding-bottom:6px">Dane są zapisane tylko w tym telefonie. ${last ? `Ostatnia kopia: ${dateLong(last.slice(0, 10))}.` : 'Kopii jeszcze nie było.'}</div>
+        <button class="lrow" id="exp"><span class="ic-l">${icon('download', 20)}</span><span class="etext"><span class="etitle">Zapisz kopię</span><span class="esub wrap">${N.isNative() ? 'Plik .json – wyślij na Dysk Google, do plików albo mailem' : 'Plik .json do schowania w chmurze lub na komputerze'}</span></span></button>
+        <button class="lrow" id="imp"><span class="ic-l">${icon('upload', 20)}</span><span class="etext"><span class="etitle">Wczytaj kopię</span><span class="esub wrap">Zastępuje obecne dane</span></span></button>
         <input type="file" id="impfile" accept="application/json,.json" hidden>
       </section>
-      <p class="hint" style="text-align:center">Garaż ${VERSION}</p>
+      <p class="hint" style="text-align:center">Garaż ${VERSION}${N.isNative() ? ' · aplikacja' : ''}</p>
     </div>`;
-  $view.querySelector('#exp').addEventListener('click', () => {
+  $view.querySelector('#exp').addEventListener('click', async () => {
+    if (N.isNative()) {
+      try { await N.shareBackup(`garaz-kopia-${today()}.json`, S.exportJson()); render(); }
+      catch (e) { if (!/cancel/i.test(e && e.message || '')) alert('Nie udało się zapisać kopii. ' + (e.message || '')); }
+      return;
+    }
     const blob = new Blob([S.exportJson()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
@@ -774,6 +781,49 @@ function viewUstawienia() {
       render();
     } catch (e) {
       alert('Nie udało się wczytać pliku. ' + (e.message || ''));
+    }
+  });
+  if (N.isNative()) bindNotifyCard();
+}
+
+// ---------- POWIADOMIENIA (tylko aplikacja) ----------
+function notifyCard() {
+  const cfg = N.notifySettings();
+  const hours = [];
+  for (let h = 6; h <= 22; h++) hours.push(`<option value="${h}" ${cfg.hour === h ? 'selected' : ''}>${h}:00</option>`);
+  return `<section class="card" style="padding:12px 18px">
+    <div class="card-head"><h2>Powiadomienia</h2></div>
+    <div class="switches" style="padding:0;background:none"><button type="button" class="switch" role="switch" aria-checked="${!!cfg.on}" id="n-on"><span class="st"><span class="sl">Przypomnienia o terminach</span><span class="sh">30 dni i 7 dni przed oraz w dniu terminu</span></span><span class="track"></span></button></div>
+    ${cfg.on ? `<label class="field" style="margin:6px 0 4px">Godzina przypomnień<select id="n-hour">${hours.join('')}</select></label>
+    <div class="esub" id="n-status" style="padding:6px 0;white-space:normal"></div>
+    <button class="lrow" id="n-test"><span class="ic-l">${icon('check', 20)}</span><span class="etext"><span class="etitle">Wyślij próbne powiadomienie</span></span></button>` : ''}
+  </section>`;
+}
+
+function bindNotifyCard() {
+  const cfg = N.notifySettings();
+  const q = (x) => $view.querySelector(x);
+  q('#n-on').addEventListener('click', async () => {
+    cfg.on = !cfg.on;
+    if (cfg.on && (await N.permissionState()) !== 'granted') await N.askPermission();
+    S.save();
+    render();
+  });
+  const hour = q('#n-hour');
+  if (hour) hour.addEventListener('change', () => { cfg.hour = Number(hour.value); S.save(); toast('Zapisano'); });
+  const test = q('#n-test');
+  if (test) test.addEventListener('click', async () => {
+    if ((await N.permissionState()) !== 'granted' && (await N.askPermission()) !== 'granted') { render(); return; }
+    await N.testNotification();
+    toast('Wysłano');
+  });
+  const st = q('#n-status');
+  if (st) N.permissionState().then((p) => {
+    if (p === 'granted') {
+      const next = N.buildPlan()[0];
+      st.textContent = next ? `Najbliższe: ${dateLong(isoDate(next.at))} – ${next.lines[0]}${next.lines.length > 1 ? ` i ${next.lines.length - 1} więcej` : ''}` : 'Brak zaplanowanych przypomnień – uzupełnij daty w Terminach.';
+    } else {
+      st.innerHTML = '<b style="color:var(--late-text)">Brak zgody na powiadomienia.</b> Włącz je w ustawieniach telefonu: Aplikacje → Garaż → Powiadomienia.';
     }
   });
 }
@@ -1246,3 +1296,29 @@ function viewWpis(r) {
 // ---------- start ----------
 if (!history.state) history.replaceState({ d: 0 }, '', location.hash || '#/start');
 render();
+
+if (N.isNative()) {
+  S.onSave(N.rescheduleSoon);
+  N.setupApp({
+    // systemowy przycisk wstecz: zamknij okienko → cofnij ekran → zamknij aplikację
+    onBack: (exit) => {
+      if (document.querySelector('.sheet-wrap')) { closeSheet(); return; }
+      if (history.state && history.state.d > 0) { history.back(); return; }
+      if (parseRoute().name !== 'start') { history.replaceState({ d: 0 }, '', '#/start'); render(); return; }
+      exit();
+    },
+    // po powrocie do aplikacji odśwież „za X dni” (ale nie przerywaj wypełniania formularza)
+    onResume: () => {
+      if (['start', 'historia', 'terminy', 'przebieg'].includes(parseRoute().name) && !document.querySelector('.sheet-wrap')) render();
+      N.rescheduleSoon();
+    }
+  });
+  const first = !S.db().settings.notify;
+  N.notifySettings();
+  if (first) {
+    S.save();
+    N.askPermission().then(() => N.rescheduleSoon());
+  } else {
+    N.rescheduleSoon();
+  }
+}

@@ -1,6 +1,6 @@
 // Service worker: najpierw sieć (zawsze świeża wersja po aktualizacji na GitHubie),
 // a bez internetu – kopia z pamięci telefonu.
-const CACHE = 'garaz-v3';
+const CACHE = 'garaz-v4';
 const FILES = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const FILES = [
   './js/calc.js',
   './js/util.js',
   './js/icons.js',
+  './js/native.js',
   './manifest.webmanifest',
   './icons/favicon.svg',
   './icons/icon-192.png',

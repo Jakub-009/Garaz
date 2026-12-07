@@ -1,0 +1,15 @@
+{
+  "appId": "pl.jakub009.garaz",
+  "appName": "Garaż",
+  "webDir": "www",
+  "backgroundColor": "#F2F2F0",
+  "android": {
+    "allowMixedContent": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_garaz",
+      "iconColor": "#B8520F"
+    }
+  }
+}

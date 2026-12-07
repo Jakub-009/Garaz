@@ -27,6 +27,10 @@ Działa w telefonie jak zwykła aplikacja, także bez internetu. Dane zostają *
 - **Kalkulatory** – koszt podróży i rzeczywiste spalanie.
 - **Kopia danych** – zapis i wczytanie pliku `.json` (Ustawienia).
 
+## Aplikacja Android (APK)
+
+Instrukcja budowania pliku APK z powiadomieniami: **[ANDROID.md](ANDROID.md)**.
+
 ## Wgranie na GitHub Pages
 
 1. Utwórz nowe repozytorium, np. `garaz`.
@@ -60,6 +64,8 @@ js/store.js           zapis danych w telefonie, kopia
 js/calc.js            spalanie, koszty, terminy
 js/util.js            formatowanie liczb i dat
 js/icons.js           ikony (Lucide, licencja ISC)
+js/native.js          tylko w aplikacji Android: powiadomienia, kopia przez „Udostępnij”, przycisk wstecz
+package.json, capacitor.config.json, scripts/, assets/, .github/   budowanie APK (patrz ANDROID.md)
 icons/                ikona aplikacji
 fonts/                czcionka Google Sans (licencja OFL, działa offline)
 ```
