@@ -1,10 +1,10 @@
 import * as S from './store.js';
 import * as N from './native.js';
 import { icon } from './icons.js';
-import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap , isoDate } from './util.js';
-import { entryTotal, servicePositions, odometer, kmPoints, kmAt, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo } from './calc.js';
+import { esc, num, priceExpr, fmt, zl, km, inputNum, today, dateShort, dateLong, MONTHS, cap, isoDate, plural } from './util.js';
+import { entryTotal, servicePositions, odometer, kmPoints, kmAt, ownership, costsSince, sumType, lastDate, expensesPerMonth, monthlyKm, chartPoints, avgPerMonth, hasLpg, baseFuel, primaryFuel, FUEL_LABEL, consumption, fuelCostPer100, lastPrice, sumPeriod, terminInfo, monthsText } from './calc.js';
 
-const VERSION = '1.9.1';
+const VERSION = '1.10.0';
 const $view = document.getElementById('view');
 const $nav = document.getElementById('nav');
 
@@ -159,7 +159,7 @@ function appBar() {
   const d = new Intl.DateTimeFormat('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
   return `<header class="appbar">
     <div class="appbar-text"><h1>Garaż</h1><p>${esc(cap(d))}</p></div>
-    <a class="iconbtn" href="#/ustawienia" data-tab="/ustawienia" aria-label="Ustawienia aplikacji">${icon('settings', 24)}</a>
+    <a class="iconbtn" href="#/ustawienia" data-tab="/ustawienia" aria-label="Ustawienia">${icon('settings', 24)}</a>
   </header>`;
 }
 
@@ -207,38 +207,92 @@ function hero(v) {
       <button class="hero-km" data-go="/przebieg">
         <span class="hero-label">Przebieg</span>
         <span class="hero-val">${fmt(odoOf(v))}<small> km</small></span>
-        <span class="hero-sub">${last ? `stan z ${dateLong(last)}` : ''}</span>
+        <span class="hero-sub">${last ? `ostatni odczyt: ${dateLong(last)}` : ''}</span>
       </button>
       ${spark}
     </div>
     <div class="hero-actions">
-      <button class="btn soft small" id="upd-km">${icon('gauge', 20)}Aktualizuj przebieg</button>
+      <button class="btn soft small" id="upd-km">${icon('gauge', 20)}Wpisz przebieg</button>
       ${spark ? '' : `<button class="btn light small sq" data-go="/przebieg" aria-label="Historia przebiegu">${icon('chartLine', 22)}</button>`}
     </div>
   </section>`;
 }
 
 // --- arkusz wysuwany od dołu ---
+let sheetSeq = 0;
+let sheetFocus = null; // element, który miał fokus przed otwarciem arkusza
+
 function closeSheet() {
-  document.querySelectorAll('.sheet-wrap').forEach((w) => w.remove());
+  document.querySelectorAll('.sheet-wrap').forEach((w) => { if (w._cancel) w._cancel(); w.remove(); });
+  if (sheetFocus && document.body.contains(sheetFocus)) { try { sheetFocus.focus({ preventScroll: true }); } catch (e) { /* nic */ } }
+  sheetFocus = null;
+}
+
+// nazwa arkusza dla czytnika ekranu = jego nagłówek
+function sheetLayer(html, cls = '') {
+  const w = document.createElement('div');
+  w.className = `sheet-wrap ${cls}`.trim();
+  const id = `sheet-t${++sheetSeq}`;
+  w.innerHTML = `<div class="sheet-bg" data-close></div><div class="sheet" role="${cls ? 'alertdialog' : 'dialog'}" aria-modal="true" tabindex="-1"><div class="sheet-grip"></div>${html}</div>`;
+  const t = w.querySelector('.sheet-title');
+  if (t) { t.id = id; w.querySelector('.sheet').setAttribute('aria-labelledby', id); }
+  document.body.appendChild(w);
+  requestAnimationFrame(() => w.classList.add('open'));
+  return w;
 }
 
 function openSheet(html, bind) {
   closeSheet();
-  const w = document.createElement('div');
-  w.className = 'sheet-wrap';
-  w.innerHTML = `<div class="sheet-bg" data-close></div><div class="sheet" role="dialog" aria-modal="true"><div class="sheet-grip"></div>${html}</div>`;
-  document.body.appendChild(w);
-  requestAnimationFrame(() => w.classList.add('open'));
+  sheetFocus = document.activeElement;
+  const w = sheetLayer(html);
   w.querySelector('[data-close]').addEventListener('click', closeSheet);
+  setTimeout(() => { if (!w.contains(document.activeElement)) w.querySelector('.sheet').focus({ preventScroll: true }); }, 50);
   if (bind) bind(w);
   return w;
 }
 
+// Okno potwierdzenia zamiast systemowego confirm(): tytuł, opcjonalna treść, dwa przyciski.
+// Otwiera się nad arkuszem (np. nad „Wpisz przebieg”), więc nie gubi wpisanych danych.
+// Zwraca Promise<boolean>. Bez `cancel` – okno informacyjne z jednym przyciskiem.
+function ask({ title, text = '', ok = 'OK', cancel = 'Anuluj', danger = false }) {
+  return new Promise((resolve) => {
+    const prevFocus = document.activeElement;
+    const w = sheetLayer(`<h2 class="sheet-title">${esc(title)}</h2>
+      ${text ? `<p class="dlg-text">${esc(text)}</p>` : ''}
+      <div class="dlg-actions">
+        ${cancel ? `<button class="btn light" data-no>${esc(cancel)}</button>` : ''}
+        <button class="btn ${danger ? 'warn' : ''}" data-yes>${esc(ok)}</button>
+      </div>`, 'dlg');
+    const done = (val) => {
+      w._cancel = null;
+      w.remove();
+      if (prevFocus && document.body.contains(prevFocus)) { try { prevFocus.focus({ preventScroll: true }); } catch (e) { /* nic */ } }
+      resolve(val);
+    };
+    w._cancel = () => resolve(false);
+    w.querySelector('[data-close]').addEventListener('click', () => done(false));
+    const no = w.querySelector('[data-no]');
+    if (no) no.addEventListener('click', () => done(false));
+    w.querySelector('[data-yes]').addEventListener('click', () => done(true));
+    setTimeout(() => w.querySelector('[data-yes]').focus({ preventScroll: true }), 50);
+  });
+}
+
+const inform = (title, text = '') => ask({ title, text, ok: 'Zamknij', cancel: null });
+
+// systemowe „wstecz”: najpierw okno potwierdzenia, potem arkusz
+function closeTop() {
+  const d = [...document.querySelectorAll('.sheet-wrap.dlg')].pop();
+  if (d) { d.querySelector('[data-close]').click(); return; }
+  closeSheet();
+}
+
+S.setSaveErrorHandler(() => { inform('Nie udało się zapisać danych', 'Sprawdź wolne miejsce w telefonie i spróbuj ponownie.'); });
+
 function openVehicleSheet(onPick) {
   const cur = S.currentVehicle();
   const edit = !onPick; // w formularzu wpisu bez „Edytuj”, żeby nie zgubić wpisanych danych
-  openSheet(`<h2 class="sheet-title">Pojazd</h2>
+  openSheet(`<h2 class="sheet-title">Wybierz pojazd</h2>
     ${S.vehicles().map((v) => `<div class="lrow vrow">
         <button class="vpickrow" data-pick="${v.id}">
           ${avatar(v)}
@@ -267,7 +321,7 @@ function bindSwitch(onPick) {
 
 function openKmSheet(v) {
   const odo = odoOf(v);
-  openSheet(`<h2 class="sheet-title">Aktualizuj przebieg</h2>
+  openSheet(`<h2 class="sheet-title">Wpisz przebieg</h2>
     <div class="form-body">
       <div class="grid2">
         <label class="field">Przebieg (km)<input id="r-km" type="text" inputmode="numeric" placeholder="${fmt(odo)}"></label>
@@ -278,11 +332,11 @@ function openKmSheet(v) {
   (w) => {
     const inp = w.querySelector('#r-km');
     setTimeout(() => inp.focus(), 250);
-    w.querySelector('#r-save').addEventListener('click', () => {
+    w.querySelector('#r-save').addEventListener('click', async () => {
       const n = num(inp.value);
-      if (n == null || n <= 0) { toast('Podaj przebieg'); return; }
+      if (n == null || n <= 0) { toast('Wpisz przebieg'); return; }
       const val = Math.round(n);
-      if (val < odo && !confirm(`To mniej niż ostatni stan (${fmt(odo)} km). Zapisać mimo to?`)) return;
+      if (val < odo && !(await ask({ title: 'Zapisać mniejszy przebieg?', text: `Ostatni przebieg: ${km(odo)}.`, ok: 'Zapisz mimo to' }))) return;
       S.addReading(v.id, w.querySelector('#r-data').value || today(), val);
       closeSheet();
       toast('Zapisano');
@@ -409,28 +463,22 @@ function notices() {
   const st = S.db().settings;
   if (N.isNative()) {
     const u = N.updateInfo(VERSION);
-    if (u) out.push(`<section class="card notice">${icon('download', 22)}<div class="ntext"><b>Dostępna wersja ${esc(u.version)}</b><span>Pobierz plik APK i zainstaluj na obecną.</span></div><a class="btn soft small" href="${esc(u.url)}">Pobierz</a></section>`);
+    if (u) out.push(`<section class="card notice">${icon('download', 22)}<div class="ntext"><b>Nowa wersja ${esc(u.version)}</b><span>Pobierz i zainstaluj bez odinstalowywania aplikacji. Dane zostaną.</span></div><a class="btn soft small" href="${esc(u.url)}">Pobierz</a></section>`);
     const ab = st.autoBackup;
-    if (ab && !ab.ok) out.push(`<section class="card notice warn">${icon('x', 22)}<div class="ntext"><b>Nie udało się zapisać kopii</b><span>Automatyczna kopia w Dokumentach nie działa. Zrób kopię ręcznie.</span></div><a class="btn light small" href="#/ustawienia" data-tab="/ustawienia">Ustawienia</a></section>`);
+    if (ab && !ab.ok) out.push(`<section class="card notice warn">${icon('x', 22)}<div class="ntext"><b>Nie udało się zapisać kopii automatycznej</b><span>Zrób kopię ręcznie.</span></div><a class="btn light small" href="#/ustawienia" data-tab="/ustawienia">Ustawienia</a></section>`);
   } else if (!st.pwaNoteHidden) {
-    out.push(`<section class="card notice">${icon('settings', 22)}<div class="ntext"><b>Wersja w przeglądarce</b><span>Dane są zapisane tylko w tej przeglądarce, osobno od aplikacji na Androida. Przenosisz je kopią (Ustawienia).</span></div><button class="btn light small" id="pwa-ok">OK</button></section>`);
+    out.push(`<section class="card notice">${icon('settings', 22)}<div class="ntext"><b>Wersja w przeglądarce</b><span>Dane z przeglądarki i aplikacji na Androida są zapisywane osobno. Możesz je przenieść za pomocą kopii zapasowej.</span></div><button class="btn light small" id="pwa-ok">Rozumiem</button></section>`);
   }
   return out.join('');
 }
 
 // ---------- OD ZAKUPU ----------
-function plural(n, one, few, many) {
-  if (n === 1) return one;
-  const d = n % 10, h = n % 100;
-  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
-}
-
 function durationText(days) {
   const months = Math.floor(days / 30.44);
   if (months < 1) return `${days} ${plural(days, 'dzień', 'dni', 'dni')}`;
   const y = Math.floor(months / 12), m = months % 12;
   const ys = y ? `${y} ${plural(y, 'rok', 'lata', 'lat')}` : '';
-  const ms = m ? `${m} mies.` : '';
+  const ms = m ? monthsText(m) : '';
   return [ys, ms].filter(Boolean).join(' ');
 }
 
@@ -512,7 +560,7 @@ function histBody(v, list) {
     const stats = histStats(v, list);
     if (stats.length) top = `<div class="tiles">${stats.map(([l, val]) => `<div class="tile"><div class="tl">${l}</div><div class="tv">${esc(val)}</div></div>`).join('')}</div>`;
   }
-  const emptyText = q ? `Nic nie pasuje do „${esc(q)}”.` : { all: 'Brak wpisów.', tank: 'Brak tankowań.', serwis: 'Brak serwisów.', wydatek: 'Brak wydatków.' }[histFilter];
+  const emptyText = q ? `Brak wyników dla „${esc(q)}”.` : { all: 'Brak wpisów.', tank: 'Brak tankowań.', serwis: 'Brak wpisów serwisowych.', wydatek: 'Brak wydatków.' }[histFilter];
   const sums = histFilter !== 'all' || !!q;
   return top + (groups.length ? groups.map((g) => {
     const [yy, mm] = g.k.split('-');
@@ -531,7 +579,7 @@ function viewHistoria() {
 
   $view.innerHTML = `
     ${vehicleHead(v, histSearch ? '' : searchBtn)}
-    ${histSearch ? `<div class="search">${icon('search', 20)}<input id="h-q" type="search" enterkeyhint="search" placeholder="Szukaj, np. olej, myjnia, warsztat" value="${esc(histQuery)}" autocomplete="off"><button class="iconbtn" id="h-qx" aria-label="Zamknij szukanie">${icon('x', 20)}</button></div>` : ''}
+    ${histSearch ? `<div class="search">${icon('search', 20)}<input id="h-q" type="search" enterkeyhint="search" placeholder="Szukaj, np. olej, myjnia, warsztat" value="${esc(histQuery)}" autocomplete="off"><button class="iconbtn" id="h-qx" aria-label="Zamknij wyszukiwanie">${icon('x', 20)}</button></div>` : ''}
     <div class="seg four">${f('all', 'Wszystko')}${f('tank', 'Paliwo')}${f('serwis', 'Serwis')}${f('wydatek', 'Wydatki')}</div>
     <div id="hbody" data-slide>${histBody(v, list)}</div>`;
   bindSwitch();
@@ -550,7 +598,7 @@ function viewHistoria() {
 
 // ---------- TERMINY ----------
 function terminDesc(t) {
-  const every = [t.coKm ? `${fmt(t.coKm)} km` : '', t.coMies ? `${t.coMies} mies.` : ''].filter(Boolean).join(' lub ');
+  const every = [t.coKm ? `${fmt(t.coKm)} km` : '', t.coMies ? monthsText(t.coMies) : ''].filter(Boolean).join(' albo ');
   const parts = [];
   if (t.stalaData) parts.push(`do ${dateLong(t.stalaData)}`);
   else if (every) parts.push(`co ${every}`);
@@ -569,13 +617,15 @@ function terminRow(t, i) {
   const parts = [];
   if (i.restKm) parts.push(i.byKm ? `<b>${i.restKm}</b>` : i.restKm);
   if (i.restTime) parts.push(!i.byKm ? `<b>${i.restTime}</b>` : i.restTime);
-  const rest = parts.length ? `zostało ${parts.join(' lub ')}` : esc(terminDesc(t) || 'brak danych');
+  // „zostało …” tylko przed terminem; opis interwału zawsze (bez powtarzania go dwa razy)
+  const rest = parts.length ? `zostało ${parts.join(' albo ')}` : '';
+  const desc = terminDesc(t) || 'brak danych';
   const pct = i.progress != null ? Math.round(i.progress * 100) : null;
   return `<button class="lrow trm" data-go="/termin/${t.id}">
     <span class="etext">
       <span class="etitle">${esc(t.nazwa)}</span>
-      <span class="esub">${rest}</span>
-      <span class="esub">${esc(terminDesc(t))}</span>
+      ${rest ? `<span class="esub">${rest}</span>` : ''}
+      <span class="esub wrap">${esc(desc)}</span>
     </span>
     ${badge(i)}
     ${pct != null ? `<span class="tbar ${i.state}"><span style="width:${pct}%"></span></span>` : ''}
@@ -599,7 +649,7 @@ function viewTerminy() {
       ${eks.length ? eks.map(({ t, i }) => terminRow(t, i)).join('') : `<div class="esub" style="padding:12px 0">Brak terminów eksploatacji.</div>`}
     </section>
     <div style="padding-top:12px"><button class="btn light" style="width:100%" data-go="/termin/nowy">${icon('plus', 20)}Dodaj termin</button></div>
-    <p class="hint">Termin liczy się od nowa, gdy przy wpisie serwisu lub wydatku zaznaczysz go w pytaniu „Czy to był termin z listy?”.</p>`;
+    <p class="hint">Przy dodawaniu serwisu albo wydatku zaznacz termin w polu „Powiązane terminy”, żeby obliczyć następny.</p>`;
   bindSwitch();
 }
 
@@ -613,8 +663,8 @@ function viewTerminDoc(v, src) {
     <div class="form-body">
       <label class="field">Ważny do<input id="t-wazny" type="date" value="${t.waznyDo || ''}"></label>
       <p class="hint">${isOc
-        ? 'Data końca polisy. Po dodaniu wydatku „OC” z zaznaczonym terminem przesunie się sama o 12 miesięcy.'
-        : 'Data następnego badania z dowodu rejestracyjnego. Po dodaniu wpisu „Przegląd” z zaznaczonym terminem ustawi się sama na rok od dnia przeglądu.'}</p>
+        ? 'Wpisz datę końca polisy. Po dodaniu wydatku OC z zaznaczonym terminem data przesunie się o 12 miesięcy – sprawdź, czy zgadza się z polisą.'
+        : 'Wpisz datę następnego badania technicznego. Po dodaniu przeglądu z zaznaczonym terminem data ustawi się na rok od dnia przeglądu – sprawdź ją w dowodzie rejestracyjnym.'}</p>
     </div>
     <div class="actions"><div class="actions-in"><button class="btn" id="t-save">Zapisz</button></div></div>`;
   $view.querySelector('#t-save').addEventListener('click', () => {
@@ -644,7 +694,7 @@ function viewTermin(r) {
   const names = Object.keys(PRESETS);
   $view.innerHTML = `
     <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
-      <h1 class="title">${isNew ? 'Nowy termin' : 'Termin'}</h1><span class="meta">${esc(vShort(v))}</span></div>
+      <h1 class="title">${isNew ? 'Nowy termin' : 'Edytuj termin'}</h1><span class="meta">${esc(vShort(v))}</span></div>
     <div class="form-body">
       <label class="field">Nazwa<input id="t-nazwa" type="text" value="${esc(t.nazwa)}" autocomplete="off"></label>
       ${isNew ? `<div class="chips">${names.map((n) => `<button class="chip" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}
@@ -658,7 +708,7 @@ function viewTermin(r) {
       </div>
       <div id="t-hist"></div>
       <label class="field">Albo stała data<input id="t-stala" type="date" value="${t.stalaData || ''}"></label>
-      <p class="hint">Liczy się od ostatniego wykonania – co pierwsze nastąpi: km czy miesiące. Stała data ma pierwszeństwo (np. ważność gaśnicy).</p>
+      <p class="hint">Termin przypada po osiągnięciu pierwszego z limitów: czasu albo przebiegu. Stała data ma pierwszeństwo.</p>
     </div>
     <div class="actions"><div class="actions-in">
       ${isNew ? '' : `<button class="btn danger" id="t-del" aria-label="Usuń termin">${icon('trash', 22)}</button>`}
@@ -696,7 +746,7 @@ function viewTermin(r) {
   $view.querySelector('#t-save').addEventListener('click', () => {
     const val = (id) => $view.querySelector(id).value.trim();
     t.nazwa = val('#t-nazwa');
-    if (!t.nazwa) { toast('Podaj nazwę'); return; }
+    if (!t.nazwa) { toast('Wpisz nazwę terminu'); return; }
     const toInt = (s) => { const n = num(s); return n == null ? null : Math.round(n); };
     t.coKm = toInt(val('#t-km')) || null;
     t.coMies = toInt(val('#t-mies')) || null;
@@ -708,8 +758,8 @@ function viewTermin(r) {
     back();
   });
   const del = $view.querySelector('#t-del');
-  if (del) del.addEventListener('click', () => {
-    if (confirm(`Usunąć termin „${t.nazwa}”?`)) { S.deleteTermin(v.id, t.id); toast('Usunięto'); back(); }
+  if (del) del.addEventListener('click', async () => {
+    if (await ask({ title: `Usunąć termin „${t.nazwa}”?`, text: 'Wpisy w historii zostaną.', ok: 'Usuń', danger: true })) { S.deleteTermin(v.id, t.id); toast('Usunięto'); back(); }
   });
 }
 
@@ -742,17 +792,17 @@ function viewKalkulator() {
         <button id="k-tam" class="toggle-btn ${kalk.tam ? 'on' : ''}" aria-pressed="${kalk.tam}">Tam i z powrotem</button>
       </div>
       <div class="grid2">
-        <label class="field">Spalanie l/100<input id="k-spal" type="text" inputmode="decimal" value="${esc(kalk.spal)}"></label>
-        <label class="field">Cena za litr<input id="k-cena" type="text" inputmode="decimal" value="${esc(kalk.cena)}"></label>
+        <label class="field">Spalanie (l/100 km)<input id="k-spal" type="text" inputmode="decimal" value="${esc(kalk.spal)}"></label>
+        <label class="field">Cena za litr (zł)<input id="k-cena" type="text" inputmode="decimal" value="${esc(kalk.cena)}"></label>
       </div>
       <div class="divider"></div>
       <div>
         <h2 class="sec-title" style="padding-top:6px">${icon('gauge', 22)}Kalkulator spalania</h2>
-        <div class="hint" style="padding:2px 0 0">Rzeczywiste spalanie z dystansu i zużytego paliwa</div>
+        <div class="hint" style="padding:2px 0 0">Oblicz spalanie z przejechanego dystansu i ilości zużytego paliwa.</div>
       </div>
       <div class="grid2">
-        <label class="field">Przejechane (km)<input id="k-d2" type="text" inputmode="decimal" value="${esc(kalk.d2)}"></label>
-        <label class="field">Zatankowane (l)<input id="k-l2" type="text" inputmode="decimal" value="${esc(kalk.l2)}"></label>
+        <label class="field">Dystans (km)<input id="k-d2" type="text" inputmode="decimal" value="${esc(kalk.d2)}"></label>
+        <label class="field">Zużyte paliwo (l)<input id="k-l2" type="text" inputmode="decimal" value="${esc(kalk.l2)}"></label>
       </div>
       <div class="sumbox"><span>Spalanie</span><span class="v" id="k-wynik">—</span></div>
     </div>`;
@@ -778,7 +828,7 @@ function viewKalkulator() {
 
 // ---------- PRZEBIEG ----------
 const MSHORT = ['sty', 'lut', 'mar', 'kwi', 'maj', 'cze', 'lip', 'sie', 'wrz', 'paź', 'lis', 'gru'];
-const SRC = { zakup: 'Zakup', odczyt: 'Aktualizacja', tank: 'Tankowanie', serwis: 'Serwis', wydatek: 'Wydatek', start: 'Stan początkowy' };
+const SRC = { zakup: 'Zakup', odczyt: 'Wpis ręczny', tank: 'Tankowanie', serwis: 'Serwis', wydatek: 'Wydatek', start: 'Stan początkowy' };
 
 function kmChart(points) {
   const c = chartPoints(points, 12);
@@ -820,7 +870,7 @@ function costsCard(v) {
     <div class="card-head" style="padding-top:4px"><h2>Koszty</h2></div>
     ${num(v.zakupKwota) ? row('Zakup', zlx(num(v.zakupKwota))) : ''}
     ${row(`Serwis <span class="esub">${since ? 'od zakupu' : 'łącznie'}</span>`, zlx(service))}
-    ${row('Wydatki', pm != null ? `≈ ${zl(Math.round(pm))} / mies.` : zlx(expTotal), pm != null ? `łącznie ${zlx(expTotal)}` : '')}
+    ${row('Wydatki', pm != null ? `≈ ${zl(Math.round(pm))} miesięcznie` : zlx(expTotal), pm != null ? `łącznie ${zlx(expTotal)}` : '')}
     ${row('Paliwo', p100 != null ? `${zl(p100, 0)} / 100 km` : '—', c.avg != null ? `${fmt(c.avg, 1)} l/100 km` : (p100 == null ? 'za mało tankowań' : ''))}
   </section>`;
 }
@@ -873,11 +923,11 @@ function viewPrzebieg() {
         <div class="hero-val">${fmt(odoOf(v))}<small> km</small></div>
         ${avg != null ? `<div class="meta">Średnio ${fmt(Math.round(avg / 10) * 10)} km miesięcznie</div>` : ''}
         <div style="margin-top:12px">${kmChart(pts)}</div>
-        <button class="btn soft small" id="upd-km" style="width:100%;margin-top:8px">${icon('gauge', 20)}Aktualizuj przebieg</button>
+        <button class="btn soft small" id="upd-km" style="width:100%;margin-top:8px">${icon('gauge', 20)}Wpisz przebieg</button>
       </section>
       ${own ? `<section class="card" style="padding:10px 18px">
         <div class="card-head" style="padding-top:4px"><h2>Od zakupu</h2><span class="esub">${dateLong(v.zakupData)}</span></div>
-        <div class="trow"><span class="name">Masz go</span><span class="eamt">${durationText(own.days)}</span></div>
+        <div class="trow"><span class="name">Czas posiadania</span><span class="eamt">${durationText(own.days)}</span></div>
         ${own.kmDriven != null ? `<div class="trow"><span class="name">Przejechane</span><span class="eamt">${fmt(own.kmDriven)} km</span></div>` : ''}
         ${own.perYear != null ? `<div class="trow"><span class="name">Rocznie</span><span class="eamt">${own.days < 365 ? '≈ ' : ''}${fmt(Math.round(own.perYear / 100) * 100)} km</span></div>` : ''}
       </section>` : ''}
@@ -886,20 +936,20 @@ function viewPrzebieg() {
       ${months.length ? `<section class="card" style="padding:10px 18px">
         <div class="card-head" style="padding-top:4px"><h2>Przejechane</h2></div>
         ${months.map((m) => { const [y, mm] = m.m.split('-'); return `<div class="trow"><span class="name">${cap(MONTHS[Number(mm) - 1])} ${y}</span><span class="eamt">${m.approx ? '≈ ' : ''}${fmt(m.diff)} km</span></div>`; }).join('')}
-        <p class="hint" style="padding:6px 0 4px">≈ – rozłożone między odczytami. Im częściej aktualizujesz, tym dokładniej.</p>
+        <p class="hint" style="padding:6px 0 4px">≈ oznacza szacunek. Im częściej wpisujesz przebieg, tym dokładniejsze wyniki.</p>
       </section>` : ''}
       <section class="card" style="padding:10px 18px">
         <div class="card-head" style="padding-top:4px"><h2>Odczyty</h2></div>
         ${rows.length ? rows.map((p) => `<div class="lrow">
             <span class="etext"><span class="etitle">${fmt(p.km)} km</span><span class="esub">${dateLong(p.data)} · ${SRC[p.src] || ''}</span></span>
-            ${p.src === 'odczyt' ? `<button class="iconbtn" data-delr="${p.id}" aria-label="Usuń odczyt">${icon('x', 18)}</button>` : ''}
+            ${p.src === 'odczyt' ? `<button class="iconbtn" data-delr="${p.id}" data-delinfo="${esc(`${km(p.km)} · ${dateLong(p.data)}`)}" aria-label="Usuń odczyt">${icon('x', 18)}</button>` : ''}
           </div>`).join('') : `<div class="esub" style="padding:8px 0">Brak odczytów.</div>`}
       </section>
     </div>`;
   bindSwitch();
   $view.querySelector('#upd-km').addEventListener('click', () => openKmSheet(v));
-  $view.querySelectorAll('[data-delr]').forEach((b) => b.addEventListener('click', () => {
-    if (confirm('Usunąć ten odczyt?')) { S.deleteReading(b.dataset.delr); render(); }
+  $view.querySelectorAll('[data-delr]').forEach((b) => b.addEventListener('click', async () => {
+    if (await ask({ title: 'Usunąć odczyt?', text: b.dataset.delinfo, ok: 'Usuń', danger: true })) { S.deleteReading(b.dataset.delr); render(); }
   }));
 }
 
@@ -922,19 +972,21 @@ function viewUstawienia() {
       ${N.isNative() ? notifyCard() : ''}
       <section class="card" style="padding:12px 18px">
         <div class="card-head"><h2>Wygląd</h2></div>
-        <div class="choice three" style="padding:4px 0 6px">${[['auto', 'Auto'], ['light', 'Jasny'], ['dark', 'Ciemny']].map(([k, l]) => `<button type="button" class="${theme() === k ? 'on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div>
-        <div class="esub wrap">Auto – jasny albo ciemny, tak jak w telefonie.</div>
+        <div class="choice three" style="padding:4px 0 6px">${[['auto', 'Systemowy'], ['light', 'Jasny'], ['dark', 'Ciemny']].map(([k, l]) => `<button type="button" class="${theme() === k ? 'on' : ''}" data-theme="${k}">${l}</button>`).join('')}</div>
+        <div class="esub wrap">Systemowy – tak jak w telefonie.</div>
       </section>
       <section class="card" style="padding:12px 18px">
-        <div class="card-head"><h2>Kopia danych</h2></div>
-        <div class="esub wrap" style="padding-bottom:6px">${N.isNative() ? 'Dane są zapisane tylko w tym telefonie.' : 'To wersja w przeglądarce: dane są tylko w tej przeglądarce, osobno od aplikacji na Androida.'} ${last ? `Ostatnia kopia poza telefonem: ${dateLong(last.slice(0, 10))}.` : 'Kopii poza telefonem jeszcze nie było.'}</div>
+        <div class="card-head"><h2>Kopia zapasowa</h2></div>
+        <div class="esub wrap" style="padding-bottom:6px">${N.isNative()
+          ? `Dane są zapisane w telefonie. ${last ? `Ostatnia kopia ręczna: ${dateLong(last.slice(0, 10))}.` : 'Nie masz jeszcze kopii ręcznej.'}`
+          : `Dane w przeglądarce są zapisywane osobno od aplikacji na Androida.${last ? ` Ostatnia kopia: ${dateLong(last.slice(0, 10))}.` : ''}`}</div>
         ${N.isNative() ? autoBackupRow() : ''}
-        <button class="lrow" id="exp"><span class="ic-l">${icon('download', 20)}</span><span class="etext"><span class="etitle">Zapisz kopię</span><span class="esub wrap">${N.isNative() ? 'Plik .json – wyślij na Dysk Google, do plików albo mailem' : 'Plik .json do schowania w chmurze lub na komputerze'}</span></span></button>
+        <button class="lrow" id="exp"><span class="ic-l">${icon('download', 20)}</span><span class="etext"><span class="etitle">Zrób kopię</span><span class="esub wrap">${N.isNative() ? 'Zapisz plik na Dysku Google albo wyślij go mailem.' : 'Zapisz plik w chmurze albo na komputerze.'}</span></span></button>
         <button class="lrow" id="imp"><span class="ic-l">${icon('upload', 20)}</span><span class="etext"><span class="etitle">Wczytaj kopię</span><span class="esub wrap">Zastępuje obecne dane</span></span></button>
         <input type="file" id="impfile" accept="application/json,.json" hidden>
       </section>
-      <p class="hint" style="text-align:center">Garaż ${VERSION}${N.isNative() ? ' · aplikacja' : ''}</p>
-      ${N.canCheckUpdates() ? `<button class="btn light small" id="upd-check" style="align-self:center">Sprawdź aktualizację</button>` : ''}
+      <p class="hint" style="text-align:center">Garaż ${VERSION}${N.isNative() ? ' · Android' : ''}</p>
+      ${N.canCheckUpdates() ? `<button class="btn light small" id="upd-check" style="align-self:center">Sprawdź aktualizacje</button>` : ''}
     </div>`;
   $view.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', () => { S.db().settings.theme = b.dataset.theme; S.save(); applyTheme(); render(); }));
   const uc = $view.querySelector('#upd-check');
@@ -945,20 +997,29 @@ function viewUstawienia() {
       const u = N.updateInfo(VERSION);
       if (u) { go('/start'); } else { uc.textContent = 'Masz najnowszą wersję'; }
     } catch (e) {
-      uc.disabled = false; uc.textContent = 'Sprawdź aktualizację';
-      toast('Brak połączenia z GitHubem');
+      console.error('Aktualizacje:', e);
+      uc.disabled = false; uc.textContent = 'Sprawdź aktualizacje';
+      toast('Nie udało się sprawdzić aktualizacji');
     }
   });
   const ab = $view.querySelector('#ab-now');
   if (ab) ab.addEventListener('click', async () => {
     const r = await N.autoBackup({ force: true });
-    toast(r && r.ok ? 'Kopia zapisana w Dokumentach' : 'Nie udało się zapisać kopii');
+    toast(r && r.ok ? 'Zapisano kopię w Dokumentach' : 'Nie udało się zapisać kopii automatycznej');
     render();
   });
   $view.querySelector('#exp').addEventListener('click', async () => {
     if (N.isNative()) {
-      try { await N.shareBackup(`garaz-kopia-${today()}.json`, S.exportJson()); render(); }
-      catch (e) { if (!/cancel/i.test(e && e.message || '')) alert('Nie udało się zapisać kopii. ' + (e.message || '')); }
+      try {
+        await N.shareBackup(`garaz-kopia-${today()}.json`, S.exportJson());
+        S.markExported(); // data kopii dopiero po wybraniu miejsca zapisu; anulowanie jej nie zmienia
+        render();
+      } catch (e) {
+        if (/cancel/i.test((e && e.message) || '')) return;
+        console.error('Kopia:', e);
+        if (e && e.code === 'noPlugins') inform('Zapisywanie kopii nie jest dostępne w tej wersji aplikacji');
+        else inform('Nie udało się zapisać kopii', 'Spróbuj ponownie.');
+      }
       return;
     }
     const blob = new Blob([S.exportJson()], { type: 'application/json' });
@@ -968,36 +1029,51 @@ function viewUstawienia() {
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    toast('Kopia zapisana');
+    S.markExported();
+    toast('Pobrano kopię');
     render();
   });
   const file = $view.querySelector('#impfile');
   $view.querySelector('#imp').addEventListener('click', () => file.click());
   file.addEventListener('change', async () => {
     const f = file.files[0];
+    file.value = ''; // ten sam plik można wybrać ponownie
     if (!f) return;
+    // 1. odczyt i sprawdzenie pliku – obecne dane jeszcze nietknięte
+    let d, info;
     try {
-      const d = JSON.parse(await f.text());
-      const n = (d.vehicles || []).length, m = (d.entries || []).length;
-      if (!confirm(`Wczytać kopię (${n} pojazdy, ${m} wpisów)? Obecne dane zostaną zastąpione.`)) return;
-      S.replaceAll(d);
-      applyTheme();
-      kalk.vehId = null;
-      toast('Wczytano kopię');
-      render();
+      d = JSON.parse(await f.text());
+      info = S.checkBackup(d);
     } catch (e) {
-      alert('Nie udało się wczytać pliku. ' + (e.message || ''));
+      console.error('Wczytywanie kopii:', e);
+      if (e && e.code === 'notBackup') inform('To nie jest kopia zapasowa Garażu', 'Wybierz plik zapisany przyciskiem „Zrób kopię”.');
+      else inform('Nie udało się wczytać kopii', 'Sprawdź plik i spróbuj ponownie.');
+      return;
     }
+    // 2. potwierdzenie
+    const n = info.vehicles, m = info.entries;
+    const ok = await ask({
+      title: 'Zastąpić dane?',
+      text: `Kopia zawiera ${n} ${plural(n, 'pojazd', 'pojazdy', 'pojazdów')} i ${m} ${plural(m, 'wpis', 'wpisy', 'wpisów')}. Wszystkie obecne dane zostaną zastąpione.`,
+      ok: 'Zastąp', danger: true
+    });
+    if (!ok) return;
+    // 3. zapis – po błędzie zostają obecne dane, a komunikat pokazuje S.save()
+    try { S.replaceAll(d); } catch (e) { return; }
+    applyTheme();
+    kalk.vehId = null;
+    toast('Wczytano kopię');
+    render();
   });
   if (N.isNative()) bindNotifyCard();
 }
 
 function autoBackupRow() {
   const ab = S.db().settings.autoBackup;
-  const sub = !ab ? 'Co tydzień przy otwarciu aplikacji. Plik zostaje nawet po odinstalowaniu.'
-    : ab.ok ? `Ostatnia: ${dateLong(ab.last)} · co tydzień, 4 ostatnie pliki`
-    : `<b style="color:var(--late-text)">Błąd: ${esc(ab.err || '')}</b>`;
-  return `<button class="lrow" id="ab-now"><span class="ic-l">${icon(ab && !ab.ok ? 'x' : 'check', 20)}</span><span class="etext"><span class="etitle">Kopia w telefonie: Dokumenty/${N.AUTO_DIR}</span><span class="esub wrap">${sub}</span></span></button>`;
+  const sub = !ab ? 'Co 7 dni przy otwarciu aplikacji.'
+    : ab.ok ? `Ostatnia: ${dateLong(ab.last)} · zostają 4 ostatnie pliki`
+    : '<b style="color:var(--late-text)">Ostatnia próba się nie udała.</b> Dotknij, żeby spróbować ponownie.';
+  return `<button class="lrow" id="ab-now"><span class="ic-l">${icon(ab && !ab.ok ? 'x' : 'check', 20)}</span><span class="etext"><span class="etitle">Kopia automatyczna: Dokumenty/${N.AUTO_DIR}</span><span class="esub wrap">${sub}</span></span></button>`;
 }
 
 // ---------- POWIADOMIENIA (tylko aplikacja) ----------
@@ -1006,25 +1082,25 @@ function notifyCard() {
   const hours = [];
   for (let h = 6; h <= 22; h++) hours.push(`<option value="${h}" ${cfg.hour === h ? 'selected' : ''}>${h}:00</option>`);
   const sw = (id, on, label, hint) => `<button type="button" class="switch" role="switch" aria-checked="${!!on}" id="${id}"><span class="st"><span class="sl">${label}</span>${hint ? `<span class="sh">${hint}</span>` : ''}</span><span class="track"></span></button>`;
-  const BEF = { 30: 'Miesiąc przed', 7: 'Tydzień przed', 1: 'Dzień przed', 0: 'W dniu' };
+  const BEF = { 30: '30 dni przed', 7: 'Tydzień przed', 1: 'Dzień przed', 0: 'W dniu terminu' };
   const sub = (label) => `<div class="nsub">${label}</div>`;
   return `<section class="card" style="padding:12px 18px">
-    <div class="card-head"><h2>Powiadomienia</h2></div>
-    <div class="switches flat">${sw('n-on', cfg.on, 'Powiadomienia', 'Najwyżej jedno dziennie, z listą spraw')}</div>
+    <div class="card-head"><h2>Przypomnienia</h2></div>
+    <div class="switches flat">${sw('n-on', cfg.on, 'Włącz przypomnienia', 'Najwyżej jedno powiadomienie dziennie')}</div>
     ${cfg.on ? `
-    <label class="field" style="margin:6px 0 4px">Godzina<select id="n-hour">${hours.join('')}</select></label>
-    ${sub('Terminy: kiedy przypominać')}
+    <label class="field" style="margin:6px 0 4px">Godzina przypomnienia<select id="n-hour">${hours.join('')}</select></label>
+    ${sub('Kiedy przypomnieć o terminie')}
     <div class="choice small">${N.BEFORE.map((d) => `<button type="button" class="${cfg.before.includes(d) ? 'on' : ''}" data-before="${d}" aria-pressed="${cfg.before.includes(d)}">${BEF[d]}</button>`).join('')}</div>
-    <div class="switches flat">${sw('n-late', cfg.late, 'Po terminie', 'Co tydzień, do 4 razy, aż wpiszesz serwis lub nową datę')}</div>
-    ${sub('Przebieg: przypomnij, gdy nie wpisany od')}
-    <div class="choice small">${[[14, '2 tygodni'], [30, 'miesiąca'], [0, 'Wyłączone']].map(([d, l]) => `<button type="button" class="${cfg.kmDays === d ? 'on' : ''}" data-kmdays="${d}">${l}</button>`).join('')}</div>
+    <div class="switches flat">${sw('n-late', cfg.late, 'Po terminie', 'Co tydzień, jeśli termin nadal jest przekroczony')}</div>
+    ${sub('Przypomnij o przebiegu, gdy nie był wpisany przez')}
+    <div class="choice small">${[[14, '14 dni'], [30, '30 dni'], [0, 'Wyłączone']].map(([d, l]) => `<button type="button" class="${cfg.kmDays === d ? 'on' : ''}" data-kmdays="${d}">${l}</button>`).join('')}</div>
     <div class="switches flat">
-      ${sw('n-backup', cfg.backup, 'Kopia poza telefonem', 'Gdy przez 30 dni nie było kopii na Dysku, w mailu itp.')}
-      ${sw('n-sum', cfg.summary, 'Podsumowanie miesiąca', '1. dnia: koszty z poprzedniego miesiąca')}
+      ${sw('n-backup', cfg.backup, 'Kopia zapasowa', 'Co 30 dni, jeśli nie zrobisz kopii ręcznie')}
+      ${sw('n-sum', cfg.summary, 'Podsumowanie miesiąca', 'Pierwszego dnia miesiąca: koszty z poprzedniego miesiąca')}
     </div>
-    <p class="hint" style="padding:4px 0 0">Powiadomienia można wyłączyć dla jednego pojazdu w jego ustawieniach. Godzina jest przybliżona – telefon może je opóźnić.</p>
+    <p class="hint" style="padding:4px 0 0">Przypomnienia możesz wyłączyć w ustawieniach pojazdu. Telefon może je wysłać z opóźnieniem.</p>
     <div class="esub" id="n-status" style="padding:6px 0;white-space:normal"></div>
-    <button class="lrow" id="n-test"><span class="ic-l">${icon('bell', 20)}</span><span class="etext"><span class="etitle">Wyślij próbne powiadomienie</span></span></button>` : ''}
+    <button class="lrow" id="n-test"><span class="ic-l">${icon('bell', 20)}</span><span class="etext"><span class="etitle">Wyślij powiadomienie testowe</span></span></button>` : ''}
   </section>`;
 }
 
@@ -1038,7 +1114,7 @@ function bindNotifyCard() {
     keep();
   });
   const hour = q('#n-hour');
-  if (hour) hour.addEventListener('change', () => { cfg.hour = Number(hour.value); S.save(); toast('Zapisano'); });
+  if (hour) hour.addEventListener('change', () => { cfg.hour = Number(hour.value); S.save(); });
   $view.querySelectorAll('[data-before]').forEach((b) => b.addEventListener('click', () => {
     const d = Number(b.dataset.before);
     cfg.before = cfg.before.includes(d) ? cfg.before.filter((x) => x !== d) : [...cfg.before, d].sort((a, c) => c - a);
@@ -1053,15 +1129,15 @@ function bindNotifyCard() {
   if (test) test.addEventListener('click', async () => {
     if ((await N.permissionState()) !== 'granted' && (await N.askPermission()) !== 'granted') { render(); return; }
     await N.testNotification();
-    toast('Wysłano');
+    toast('Wysłano powiadomienie testowe');
   });
   const st = q('#n-status');
   if (st) N.permissionState().then((p) => {
     if (p === 'granted') {
       const next = N.buildPlan()[0];
-      st.textContent = next ? `Najbliższe: ${dateLong(isoDate(next.at))} – ${next.lines[0]}${next.lines.length > 1 ? ` i ${next.lines.length - 1} więcej` : ''}` : 'Brak zaplanowanych przypomnień – uzupełnij daty w Terminach.';
+      st.textContent = next ? `Najbliższe: ${dateLong(isoDate(next.at))} – ${next.labels[0]}${next.labels.length > 1 ? ` i ${next.labels.length - 1} więcej` : ''}` : 'Brak zaplanowanych przypomnień';
     } else {
-      st.innerHTML = '<b style="color:var(--late-text)">Brak zgody na powiadomienia.</b> Włącz je w ustawieniach telefonu: Aplikacje → Garaż → Powiadomienia.';
+      st.innerHTML = '<b style="color:var(--late-text)">Powiadomienia są wyłączone w telefonie.</b> Włącz je w ustawieniach: Aplikacje → Garaż → Powiadomienia.';
     }
   });
 }
@@ -1099,7 +1175,7 @@ function viewPojazd(r) {
   const draw = () => {
     $view.innerHTML = `
       <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
-        <h1 class="title">${isNew ? 'Nowy pojazd' : 'Pojazd'}</h1></div>
+        <h1 class="title">${isNew ? 'Nowy pojazd' : 'Edytuj pojazd'}</h1></div>
       <div class="form-body">
         <div class="imgrow">
           <button class="imgpick" id="p-img">${avatar(v, 'lg')}<span class="t">${v.obrazek ? 'Zmień obrazek' : 'Wybierz obrazek'}</span></button>
@@ -1114,19 +1190,19 @@ function viewPojazd(r) {
           <label class="field">Rok produkcji<input id="p-rok" type="text" inputmode="numeric" value="${esc(v.rok)}" placeholder="np. 2005"></label>
           <label class="field">Silnik<input id="p-silnik" type="text" value="${esc(v.silnik)}" placeholder="np. 2.0 i-VTEC" autocomplete="off"></label>
         </div>
-        <label class="field">${isNew ? 'Obecny przebieg (km)' : 'Przebieg na start (km)'}<input id="p-km" type="text" inputmode="numeric" value="${v.startKm ?? ''}"></label>
+        <label class="field">${isNew ? 'Obecny przebieg (km)' : 'Przebieg początkowy (km)'}<input id="p-km" type="text" inputmode="numeric" value="${v.startKm ?? ''}"></label>
         <div class="field">Paliwo
           <div class="choice">${Object.entries(S.FUELS).map(([k, l]) => `<button type="button" class="${v.paliwo === k ? 'on' : ''}" data-fuel="${k}">${l}</button>`).join('')}</div>
         </div>
-        ${hasLpg(v) ? `<label class="field">LPG od przebiegu (km)<input id="p-lpg" type="text" inputmode="numeric" value="${v.lpgOdKm ?? ''}" placeholder="przy montażu instalacji"></label>` : ''}
+        ${hasLpg(v) ? `<label class="field">Przebieg przy montażu LPG (km)<input id="p-lpg" type="text" inputmode="numeric" value="${v.lpgOdKm ?? ''}"></label>` : ''}
         <h2 style="font-size:16px;font-weight:650;margin:10px 0 -4px">Zakup <span class="esub" style="font-weight:400">· opcjonalnie</span></h2>
         <div class="grid2">
           <label class="field">Data zakupu<input id="p-zdata" type="date" value="${v.zakupData || ''}"></label>
           <label class="field">Cena (zł)<input id="p-zkwota" type="text" inputmode="decimal" value="${v.zakupKwota != null ? inputNum(v.zakupKwota) : ''}"></label>
         </div>
         <label class="field">Przebieg przy zakupie (km)<input id="p-zkm" type="text" inputmode="numeric" value="${v.zakupKm ?? ''}"></label>
-        <div class="switches" style="margin-top:6px"><button type="button" class="switch" role="switch" aria-checked="${!v.bezDok}" id="p-dok"><span class="st"><span class="sl">Przegląd i OC</span><span class="sh">Wyłącz, jeśli pojazd nie jest zarejestrowany</span></span><span class="track"></span></button>
-          ${N.isNative() ? `<button type="button" class="switch" role="switch" aria-checked="${v.notify !== false}" id="p-not"><span class="st"><span class="sl">Powiadomienia</span><span class="sh">Terminy i przebieg tego pojazdu, np. wyłącz poza sezonem</span></span><span class="track"></span></button>` : ''}</div>
+        <div class="switches" style="margin-top:6px"><button type="button" class="switch" role="switch" aria-checked="${!v.bezDok}" id="p-dok"><span class="st"><span class="sl">Przegląd i OC</span><span class="sh">Wyłącz, jeśli nie chcesz śledzić tych terminów.</span></span><span class="track"></span></button>
+          ${N.isNative() ? `<button type="button" class="switch" role="switch" aria-checked="${v.notify !== false}" id="p-not"><span class="st"><span class="sl">Przypomnienia</span><span class="sh">Terminy, przebieg i podsumowanie kosztów tego pojazdu. Wyłącz np. poza sezonem.</span></span><span class="track"></span></button>` : ''}</div>
       </div>
       <div class="actions"><div class="actions-in">
         ${isNew ? '' : `<button class="btn danger" id="p-del" aria-label="Usuń pojazd">${icon('trash', 22)}</button>`}
@@ -1157,15 +1233,15 @@ function viewPojazd(r) {
     if (q('#p-not')) q('#p-not').addEventListener('click', () => { keep(); v.notify = v.notify === false; draw(); });
     q('#p-save').addEventListener('click', () => {
       keep();
-      if (!v.marka && !v.model) { toast('Podaj markę lub model'); return; }
+      if (!v.marka && !v.model) { toast('Wpisz markę albo model'); return; }
       S.upsertVehicle(v);
       kalk.vehId = null;
       toast('Zapisano');
       back();
     });
-    if (q('#p-del')) q('#p-del').addEventListener('click', () => {
-      const n = S.entries(v.id).length;
-      if (confirm(`Usunąć ${vName(v)}${n ? ` i ${n} wpisów` : ''}? Tego nie da się cofnąć.`)) { S.deleteVehicle(v.id); toast('Usunięto'); back(); }
+    if (q('#p-del')) q('#p-del').addEventListener('click', async () => {
+      const ok = await ask({ title: 'Usunąć pojazd?', text: `${vName(src)} oraz wszystkie jego wpisy, odczyty i terminy zostaną usunięte. Tego nie da się cofnąć.`, ok: 'Usuń', danger: true });
+      if (ok) { S.deleteVehicle(v.id); toast('Usunięto'); back(); }
     });
   };
   draw();
@@ -1189,7 +1265,7 @@ function viewPodglad(r) {
       ${row('Litry', `${fmt(num(e.litry), 2)} l`)}
       ${row('Cena za litr', num(e.cena) != null ? zl(num(e.cena), 2) : '—')}
       ${row('Do pełna', e.pelna ? 'tak' : 'nie')}
-      ${e.pominiete ? row('Poprzednie niezapisane', 'tak') : ''}
+      ${e.pominiete ? row('Pominięte tankowanie', 'tak') : ''}
     </section>`;
   } else {
     const poz = servicePositions(e).filter((p) => (p.nazwa || '').trim() || num(p.cena));
@@ -1219,7 +1295,7 @@ function viewPodglad(r) {
       </section>
       ${details}
       ${terms.length || e.notatka ? `<section class="card dcard">
-        ${terms.length ? row('Terminy liczone od tego wpisu', esc(terms.join(', '))) : ''}
+        ${terms.length ? row('Powiązane terminy', esc(terms.join(', '))) : ''}
         ${e.notatka ? `<div class="dnote"><span class="dl">Notatka</span>${esc(e.notatka)}</div>` : ''}
       </section>` : ''}
     </div>
@@ -1228,8 +1304,8 @@ function viewPodglad(r) {
       <button class="btn light" data-go="/wpis/kopia/${e.id}">Powiel</button>
       <button class="btn" data-go="/wpis/${e.id}/edytuj">Edytuj</button>
     </div></div>`;
-  $view.querySelector('#d-del').addEventListener('click', () => {
-    if (confirm('Usunąć ten wpis?')) { S.deleteEntry(e.id); toast('Usunięto'); back(); }
+  $view.querySelector('#d-del').addEventListener('click', async () => {
+    if (await ask({ title: 'Usunąć wpis?', text: 'Tego nie da się cofnąć.', ok: 'Usuń', danger: true })) { S.deleteEntry(e.id); toast('Usunięto'); back(); }
   });
 }
 
@@ -1327,7 +1403,7 @@ function viewWpis(r) {
   $view.classList.add('form');
 
   const texts = () => e.pozycje.map((p) => p.nazwa);
-  const terminHint = () => `Zaznacz, a następny termin policzy się od tego wpisu (${[dateLong(e.data), e.km != null ? km(e.km) : ''].filter(Boolean).join(', ')}).`;
+  const terminHint = () => `Zaznacz, aby zaktualizować termin na podstawie tego wpisu (${[dateLong(e.data), e.km != null ? km(e.km) : ''].filter(Boolean).join(', ')}).`;
   const updTerminHint = () => { const h = q('#w-thint'); if (h) h.textContent = terminHint(); };
   const TYPES = ['tank', 'serwis', 'wydatek'];
   const setTyp = (t) => { if (!t) return; e.typ = t; autoTermins(S.vehicle(e.vehicleId)); draw(); };
@@ -1342,7 +1418,7 @@ function viewWpis(r) {
     const kmField = (opt) => `<label class="field">Przebieg (km)<input id="w-km" type="text" inputmode="numeric" value="${e.km ?? ''}" placeholder="${opt ? 'opcjonalnie' : `ostatnio ${fmt(odo)}`}"></label>`;
     const dateField = `<label class="field">Data<input id="w-data" type="date" value="${e.data}"></label>`;
     const chips = (items, attr) => items.length ? `<div class="chips">${items.map((s) => `<button type="button" class="chip" ${attr}="${esc(s)}">${esc(s)}</button>`).join('')}</div>` : '';
-    const terminChoice = () => visibleTerminy(v).length ? `<div class="field">Czy to był termin z listy?
+    const terminChoice = () => visibleTerminy(v).length ? `<div class="field">Powiązane terminy
         <span class="fhint" id="w-thint">${esc(terminHint())}</span>
         <div class="choice">${visibleTerminy(v).map((t) => `<button type="button" class="${e.terminIds.includes(t.id) ? 'on' : ''}" data-tid="${t.id}" aria-pressed="${e.terminIds.includes(t.id)}">${esc(t.nazwa)}</button>`).join('')}</div></div>` : '';
     const note = `<label class="field">Notatka<input id="w-note" type="text" value="${esc(e.notatka || '')}" placeholder="opcjonalnie"></label>`;
@@ -1356,12 +1432,12 @@ function viewWpis(r) {
         <div class="grid2">${dateField}${kmField(false)}</div>
         <div class="grid2">
           <label class="field">Litry<input id="w-litry" type="text" inputmode="decimal" value="${esc(e.litry)}"></label>
-          <label class="field">Cena za litr<input id="w-cena" type="text" inputmode="decimal" value="${esc(e.cena)}"></label>
+          <label class="field">Cena za litr (zł)<input id="w-cena" type="text" inputmode="decimal" value="${esc(e.cena)}"></label>
         </div>
         <label class="field">Kwota (zł)<input id="w-kwota" type="text" inputmode="decimal" value="${esc(e.kwota)}"></label>
         <div class="switches">
-          ${sw('w-pelna', e.pelna, 'Do pełna', 'Wyłącz przy dolewaniu')}
-          ${sw('w-pom', e.pominiete, 'Poprzednie niezapisane', 'Gdy jakieś tankowanie przepadło')}
+          ${sw('w-pelna', e.pelna, 'Do pełna', 'Wyłącz, jeśli nie tankujesz do pełna.')}
+          ${sw('w-pom', e.pominiete, 'Pominięte tankowanie', 'Włącz, jeśli od ostatniego wpisu było niezapisane tankowanie.')}
         </div>
         ${note}`;
     } else {
@@ -1369,7 +1445,7 @@ function viewWpis(r) {
       body = `
         <div class="parts"><div class="ph">${isS ? 'Co zrobiono' : 'Na co'}</div>
           ${e.pozycje.map((p, i) => `<div class="prow">
-              <textarea data-pn="${i}" rows="1" placeholder="${isS ? 'np. wymiana oleju' : 'np. myjnia'}" aria-label="Pozycja">${esc(p.nazwa)}</textarea>
+              <textarea data-pn="${i}" rows="1" placeholder="${isS ? 'np. wymiana oleju' : 'np. myjnia'}" aria-label="Nazwa pozycji">${esc(p.nazwa)}</textarea>
               <input data-pc="${i}" type="text" inputmode="text" value="${esc(p.cena)}" placeholder="zł" aria-label="Cena pozycji">
               <button type="button" class="iconbtn" data-prm="${i}" aria-label="Usuń pozycję">${icon('x', 18)}</button>
               <div class="pcalc" data-ph="${i}">${esc(priceHint(p.cena))}</div>
@@ -1387,14 +1463,14 @@ function viewWpis(r) {
         ${chips(places(), 'data-gd')}`}
         <label class="field">Kwota za całość (zł)<input id="w-razem" type="text" inputmode="decimal" value="${esc(e.kwotaS)}" placeholder="opcjonalnie"></label>
         <div class="sumbox"><span>Razem</span><span class="v" id="w-sum"></span></div>
-        <p class="hint" style="margin:-6px 0 0">Ceny pozycji są opcjonalne, można wpisać np. 2x85. Znasz tylko sumę? Wpisz ją w „Kwota za całość”.</p>
+        <p class="hint" style="margin:-6px 0 0">Ceny pozycji są opcjonalne. Możesz wpisać np. 2x85. Znasz tylko sumę? Wpisz ją w „Kwota za całość”.</p>
         ${terminChoice()}
         ${note}`;
     }
 
     $view.innerHTML = `
       <div class="topbar"><button class="iconbtn back" data-back aria-label="Wróć">${icon('chevronLeft')}</button>
-        <h1 class="title">${isCopy ? 'Kopia wpisu' : isNew ? 'Nowy wpis' : 'Edycja wpisu'}</h1>
+        <h1 class="title">${isCopy ? 'Kopia wpisu' : isNew ? 'Nowy wpis' : 'Edytuj wpis'}</h1>
         ${isNew && S.vehicles().length > 1 ? `<button class="vpick small" data-vswitch>${esc(vShort(v))}${icon('chevronDown', 18)}</button>` : `<span class="meta">${esc(vShort(v))}</span>`}</div>
       ${isNew ? `<div class="seg">${tab('tank', 'Tankowanie')}${tab('serwis', 'Serwis')}${tab('wydatek', 'Wydatek')}</div>` : ''}
       <div class="form-body" data-slide>${body}</div>
@@ -1494,8 +1570,8 @@ function viewWpis(r) {
       ins[ins.length - 1].focus();
     }, 'click');
     on('#w-save', saveEntry, 'click');
-    on('#w-del', () => {
-      if (confirm('Usunąć ten wpis?')) { S.deleteEntry(e.id); toast('Usunięto'); back(); }
+    on('#w-del', async () => {
+      if (await ask({ title: 'Usunąć wpis?', text: 'Tego nie da się cofnąć.', ok: 'Usuń', danger: true })) { S.deleteEntry(e.id); toast('Usunięto'); back(); }
     }, 'click');
     updSum();
   };
@@ -1509,12 +1585,12 @@ function viewWpis(r) {
     if (l && k) { e.cena = inputNum(Math.round(k / l * 100) / 100, 2); const c = q('#w-cena'); if (c) c.value = e.cena; }
   }
 
-  function saveEntry() {
+  async function saveEntry() {
     const v = S.vehicle(e.vehicleId);
     const out = { id: e.id, vehicleId: e.vehicleId, typ: e.typ, data: e.data || today(), km: e.km, notatka: (e.notatka || '').trim() };
     if (e.typ === 'tank') {
       Object.assign(out, { paliwo: e.paliwo, litry: num(e.litry), cena: num(e.cena), kwota: num(e.kwota), pelna: !!e.pelna, pominiete: !!e.pominiete });
-      if (!out.litry || !out.kwota) { toast('Podaj litry i kwotę'); return; }
+      if (!out.litry || !out.kwota) { toast('Wpisz liczbę litrów i kwotę'); return; }
       if (out.cena == null) out.cena = Math.round(out.kwota / out.litry * 100) / 100;
     } else {
       const ids = e.terminIds.filter((id) => v.terminy.some((t) => t.id === id));
@@ -1524,7 +1600,7 @@ function viewWpis(r) {
         if (r && r.qty) { o.ilosc = r.qty; o.cenaJ = r.unit; }
         return o;
       }).filter((p) => p.nazwa || p.cena);
-      if (!poz.some((p) => p.nazwa)) { toast(e.typ === 'serwis' ? 'Wpisz, co zrobiono' : 'Wpisz, na co'); return; }
+      if (!poz.some((p) => p.nazwa)) { toast(e.typ === 'serwis' ? 'Wpisz, co zrobiono' : 'Wpisz, na co był wydatek'); return; }
       Object.assign(out, {
         pozycje: poz,
         co: poz.map((p) => p.nazwa).filter(Boolean).join(', '),
@@ -1535,15 +1611,19 @@ function viewWpis(r) {
         Object.assign(out, { sam: !!e.sam, warsztat: e.sam ? '' : (e.warsztat || '').trim(), robocizna: e.sam ? 0 : (num(e.robocizna) || 0) });
       } else {
         out.gdzie = (e.gdzie || '').trim();
-        if (!entryTotal(out)) { toast('Podaj kwotę'); return; }
+        if (!entryTotal(out)) { toast('Wpisz kwotę'); return; }
       }
     }
     if (e.typ === 'tank' && out.km == null) {
-      if (!confirm('Bez przebiegu nie policzy się spalanie ani koszt na 100 km. Zapisać bez przebiegu?')) { const k = q('#w-km'); if (k) k.focus(); return; }
+      const ok = await ask({ title: 'Zapisać bez przebiegu?', text: 'Bez przebiegu nie obliczysz spalania ani kosztu na 100 km dla tego tankowania.', ok: 'Zapisz mimo to', cancel: 'Wpisz przebieg' });
+      if (!ok) { const k = q('#w-km'); if (k) k.focus(); return; }
     }
     if (out.km != null) {
       const before = S.entries(v.id).filter((x) => x.id !== out.id && x.km != null && x.data && x.data <= out.data).reduce((m, x) => Math.max(m, x.km), -Infinity);
-      if (out.km < before && !confirm(`Przebieg ${fmt(out.km)} km jest mniejszy niż we wcześniejszym wpisie (${fmt(before)} km). Zapisać mimo to?`)) { const k = q('#w-km'); if (k) k.focus(); return; }
+      if (out.km < before) {
+        const ok = await ask({ title: 'Zapisać mniejszy przebieg?', text: `Nowy przebieg: ${km(out.km)}. Wcześniejszy: ${km(before)}.`, ok: 'Zapisz mimo to' });
+        if (!ok) { const k = q('#w-km'); if (k) k.focus(); return; }
+      }
     }
     S.upsertEntry(out);
     toast('Zapisano');
@@ -1562,7 +1642,7 @@ if (N.isNative()) {
   N.setupApp({
     // systemowy przycisk wstecz: zamknij okienko → cofnij ekran → zamknij aplikację
     onBack: (exit) => {
-      if (document.querySelector('.sheet-wrap')) { closeSheet(); return; }
+      if (document.querySelector('.sheet-wrap')) { closeTop(); return; }
       if (history.state && history.state.d > 0) { history.back(); return; }
       if (parseRoute().name !== 'start') { history.replaceState({ d: 0 }, '', '#/start'); render(); return; }
       exit();

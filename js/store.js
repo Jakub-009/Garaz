@@ -84,11 +84,16 @@ export function db() { return data; }
 const listeners = [];
 export function onSave(fn) { listeners.push(fn); }
 
+// Błąd zapisu pokazuje ekran aplikacji (własne okno zamiast systemowego alert()).
+let onSaveError = (e) => console.error('Nie udało się zapisać danych', e);
+export function setSaveErrorHandler(fn) { onSaveError = fn; }
+
 export function save() {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
   } catch (e) {
-    alert('Nie udało się zapisać danych (brak miejsca?). Zrób kopię w Ustawieniach.');
+    console.error('Zapis danych:', e);
+    try { onSaveError(e); } catch (x) { /* nic */ }
     throw e;
   }
   if (navigator.storage && navigator.storage.persist) {
@@ -97,22 +102,36 @@ export function save() {
   listeners.forEach((fn) => { try { fn(); } catch (e) { console.error(e); } });
 }
 
-export function replaceAll(newData) {
-  const n = normalize(newData);
-  if (!Array.isArray(newData.vehicles) || !Array.isArray(newData.entries)) throw new Error('To nie jest plik kopii Garażu.');
-  data = n;
-  save();
+// Sprawdza plik kopii przed zastąpieniem danych. Zwraca liczbę pojazdów i wpisów albo rzuca błąd z kodem 'notBackup'.
+export function checkBackup(d) {
+  const ok = d && typeof d === 'object' && !Array.isArray(d)
+    && (d.app === undefined || d.app === 'garaz')
+    && Array.isArray(d.vehicles) && Array.isArray(d.entries)
+    && (d.readings === undefined || Array.isArray(d.readings));
+  if (!ok) { const e = new Error('Plik nie jest kopią Garażu'); e.code = 'notBackup'; throw e; }
+  return { vehicles: d.vehicles.length, entries: d.entries.length };
 }
 
-// Kopia do pliku bez zmiany „ostatniej kopii poza telefonem” (automatyczna kopia w Dokumentach)
+export function replaceAll(newData) {
+  checkBackup(newData);
+  const prev = data;
+  data = normalize(newData);
+  try { save(); } catch (e) { data = prev; throw e; } // po błędzie zapisu zostają obecne dane
+}
+
+// Kopia do pliku bez zmiany daty „ostatniej kopii ręcznej” (automatyczna kopia w Dokumentach)
 export function backupJson() {
   return JSON.stringify({ app: 'garaz', exportedAt: new Date().toISOString(), auto: true, ...data }, null, 2);
 }
 
+// Kopia ręczna: plik powstaje tutaj, a datę zapisuje markExported() – dopiero po udanym udostępnieniu/pobraniu.
 export function exportJson() {
+  return JSON.stringify({ app: 'garaz', exportedAt: new Date().toISOString(), ...data }, null, 2);
+}
+
+export function markExported() {
   data.settings.lastExport = new Date().toISOString();
   save();
-  return JSON.stringify({ app: 'garaz', exportedAt: data.settings.lastExport, ...data }, null, 2);
 }
 
 // --- pojazdy ---

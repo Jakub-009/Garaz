@@ -1,5 +1,5 @@
 // Obliczenia: przebieg, spalanie, koszty, terminy
-import { num, priceExpr, addMonths, daysBetween, today, fmt, dateLong } from './util.js';
+import { num, priceExpr, addMonths, daysBetween, today, fmt, dateLong, plural } from './util.js';
 
 // Pozycje serwisu (nowy zapis: pozycje; starszy: "co" + części)
 export function servicePositions(e) {
@@ -233,6 +233,8 @@ export function expensesPerMonth(v, list) {
 // --- terminy ---
 // Stan terminu: kiedy następny (data i/lub przebieg), ile zostało, jak pilny.
 // Przegląd/OC (rodzaj „doc”) mają tylko datę „ważny do”.
+export function monthsText(n) { return `${n} ${plural(n, 'miesiąc', 'miesiące', 'miesięcy')}`; }
+
 export function terminInfo(t, odo) {
   const now = today();
   const doc = t.rodzaj === 'doc';
@@ -259,10 +261,10 @@ export function terminInfo(t, odo) {
     : daysLeft === 1 ? 'jutro'
     : daysLeft === 0 ? 'dziś'
     : `${-daysLeft} ${daysLeft === -1 ? 'dzień' : 'dni'} po terminie`;
-  const kmLabel = kmLeft == null ? null : kmLeft > 0 ? `za ${fmt(kmLeft)} km` : `${fmt(-kmLeft)} km po`;
+  const kmLabel = kmLeft == null ? null : kmLeft > 0 ? `za ${fmt(kmLeft)} km` : kmLeft === 0 ? 'Limit osiągnięty' : `${fmt(-kmLeft)} km po terminie`;
 
   // ile zostało – obie wartości naraz (ekran Terminy)
-  const restTime = daysLeft == null || daysLeft < 0 ? null : daysLeft >= 60 ? `${Math.round(daysLeft / 30.44)} mies.` : `${daysLeft} ${daysLeft === 1 ? 'dzień' : 'dni'}`;
+  const restTime = daysLeft == null || daysLeft < 0 ? null : daysLeft >= 60 ? monthsText(Math.round(daysLeft / 30.44)) : `${daysLeft} ${daysLeft === 1 ? 'dzień' : 'dni'}`;
   const restKm = kmLeft == null || kmLeft <= 0 ? null : `${fmt(kmLeft)} km`;
 
   // jaka część interwału minęła (0–1); tylko dla eksploatacji liczonej od ostatniego wykonania

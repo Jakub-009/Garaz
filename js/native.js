@@ -1,7 +1,7 @@
 // Funkcje dostępne tylko w aplikacji Android (Capacitor). W przeglądarce nic nie robią.
 import * as S from './store.js';
 import { terminInfo, odometer, kmPoints, avgPerMonth, entryTotal } from './calc.js';
-import { today, parseDate, isoDate, dateLong, fmt, zl, MONTHS, cap, daysBetween } from './util.js';
+import { today, parseDate, isoDate, dateLong, fmt, zl, MONTHS, daysBetween } from './util.js';
 
 export const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 const plugin = (name) => (window.Capacitor && window.Capacitor.Plugins ? window.Capacitor.Plugins[name] : null);
@@ -38,7 +38,7 @@ let channelReady = false;
 async function ensureChannel(ln) {
   if (channelReady) return;
   try {
-    await ln.createChannel({ id: CHANNEL, name: 'Przypomnienia', description: 'Terminy, przebieg, kopia danych', importance: 4, visibility: 1 });
+    await ln.createChannel({ id: CHANNEL, name: 'Przypomnienia', description: 'Terminy, przebieg, kopia zapasowa i podsumowanie miesiąca', importance: 4, visibility: 1 });
   } catch (e) { /* kanał domyślny też zadziała */ }
   channelReady = true;
 }
@@ -66,26 +66,24 @@ function nextEvery(base, step, count, now) {
 
 const vName = (v) => [v.marka, v.model].filter(Boolean).join(' ') || 'Pojazd';
 
-function plural(n, one, few, many) {
-  if (n === 1) return one;
-  const d = n % 10, h = n % 100;
-  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
-}
-
-// Plan przypomnień: najwyżej jedno powiadomienie dziennie, z listą wszystkich spraw z tego dnia.
+// Plan przypomnień: najwyżej jedno powiadomienie dziennie.
+// Tytuł = najważniejsza sprawa, treść = jej szczegóły, a pod nimi pozostałe sprawy z tego dnia (po jednej w linii).
+// msg: { title, body, label } – label to krótka linia z pojazdem (stan „Najbliższe” w Ustawieniach),
+// line – pełna linia, gdy sprawa nie jest najważniejsza tego dnia.
 // prio: im mniejsze, tym ważniejsze (decyduje o kolejności i o tym, co otworzy dotknięcie).
 export function buildPlan(now = new Date()) {
   const cfg = notifySettings();
   const horizon = new Date(now.getTime() + 400 * 86400000);
   const days = new Map();
-  const add = (dateStr, line, prio, extra) => {
+  const add = (dateStr, msg, prio, extra) => {
     const at = parseDate(dateStr);
     at.setHours(cfg.hour, 0, 0, 0);
     if (at <= now || at > horizon) return;
     const key = isoDate(at);
     if (!days.has(key)) days.set(key, { at, items: [] });
     const day = days.get(key);
-    if (!day.items.some((x) => x.line === line)) day.items.push({ line, prio, extra });
+    const line = msg.line || `${msg.title} – ${msg.body}`;
+    if (!day.items.some((x) => x.label === msg.label)) day.items.push({ ...msg, line, prio, extra });
   };
   const todayStr = isoDate(now);
 
@@ -108,12 +106,17 @@ export function buildPlan(now = new Date()) {
         // gdy limit km już minął, „za 30 dni” byłoby mylące – zostają przypomnienia „po terminie”
         if (!kmLate) {
           for (const off of cfg.before) {
-            const when = off === 30 ? `za 30 dni (${dateLong(i.nextDate)})` : off === 7 ? `za tydzień (${dateLong(i.nextDate)})` : off === 1 ? 'jutro' : 'dziś';
-            add(addDays(i.nextDate, -off), `${name}: ${t.nazwa} – ${when}`, off === 0 ? 1 : off === 1 ? 2 : off === 7 ? 3 : 4, extra);
+            const when = off === 30 ? 'za 30 dni' : off === 7 ? 'za tydzień' : off === 1 ? 'jutro' : 'dziś';
+            const title = `${t.nazwa} ${when}`;
+            add(addDays(i.nextDate, -off), { title, body: off >= 7 ? `${name} · ${dateLong(i.nextDate)}` : name, label: `${title} (${name})` },
+              off === 0 ? 1 : off === 1 ? 2 : off === 7 ? 3 : 4, extra);
           }
         }
         if (cfg.late) {
-          for (let w = 1; w <= 4; w++) add(addDays(i.nextDate, 7 * w), `${name}: ${t.nazwa} – ${7 * w} dni po terminie`, 0, extra);
+          for (let w = 1; w <= 4; w++) {
+            const title = `${t.nazwa}: ${7 * w} dni po terminie`;
+            add(addDays(i.nextDate, 7 * w), { title, body: `${name} · termin minął ${dateLong(i.nextDate)}`, label: `${title} (${name})` }, 0, extra);
+          }
         }
       }
       // terminy w km: szacunek ze średniego przebiegu
@@ -121,14 +124,16 @@ export function buildPlan(now = new Date()) {
       if (i.nextKm != null && !kmLate && perDay) {
         const daysTo = Math.round(i.kmLeft / perDay);
         if (daysTo > 7 && daysTo < 400) {
-          add(addDays(todayStr, daysTo - 7), `${name}: ${t.nazwa} – za ok. tydzień (${fmt(i.nextKm)} km), sprawdź licznik`, 3, extra);
+          const title = `Zbliża się termin: ${t.nazwa}`;
+          add(addDays(todayStr, daysTo - 7), { title, body: `${name} · limit: ${fmt(i.nextKm)} km. Sprawdź licznik.`, label: `${title} (${name})` }, 3, extra);
         }
       }
       if (kmLate && cfg.late) {
         // limit już minął: co tydzień od szacowanego dnia przekroczenia (do 4 razy, ale zawsze przynajmniej jedno najbliższe)
         const crossed = perDay ? addDays(todayStr, -Math.round(-i.kmLeft / perDay)) : todayStr;
         const left = Math.max(1, 4 - Math.floor(Math.max(0, daysBetween(crossed, todayStr)) / 7));
-        for (const d of nextEvery(crossed, 7, left, now)) add(d, `${name}: ${t.nazwa} – minął limit ${fmt(i.nextKm)} km`, 0, extra);
+        const title = `${t.nazwa}: limit przebiegu osiągnięty`;
+        for (const d of nextEvery(crossed, 7, left, now)) add(d, { title, body: `${name} · limit: ${fmt(i.nextKm)} km`, label: `${title} (${name})` }, 0, extra);
       }
     }
 
@@ -136,18 +141,18 @@ export function buildPlan(now = new Date()) {
     if (cfg.kmDays && pts.length) {
       const last = pts[pts.length - 1].data;
       for (const d of nextEvery(last, cfg.kmDays, 3, now)) {
-        add(d, `${name}: wpisz aktualny przebieg (ostatni ${dateLong(last)})`, 5, { route: '/start', vehicleId: v.id, open: 'km' });
+        add(d, { title: 'Wpisz przebieg', body: `${name} · ostatni odczyt: ${dateLong(last)}`, label: `Wpisz przebieg (${name})` }, 5, { route: '/start', vehicleId: v.id, open: 'km' });
       }
     }
   }
 
-  // --- kopia poza telefonem ---
+  // --- kopia zapasowa (ręczna) ---
   const st = S.db().settings;
   if (cfg.backup && S.db().entries.length) {
     const last = st.lastExport ? st.lastExport.slice(0, 10) : null;
     const base = last || st.firstUse || todayStr;
     for (const d of nextEvery(base, 30, 2, now)) {
-      add(d, `Zrób kopię danych poza telefonem (${last ? `ostatnia ${dateLong(last)}` : 'jeszcze jej nie było'})`, 6, { route: '/ustawienia' });
+      add(d, { title: 'Zrób kopię zapasową', body: last ? `Ostatnia kopia ręczna: ${dateLong(last)}.` : 'Nie masz jeszcze kopii ręcznej.', label: 'Zrób kopię zapasową' }, 6, { route: '/ustawienia' });
     }
   }
 
@@ -161,9 +166,11 @@ export function buildPlan(now = new Date()) {
         const list = S.entries(v.id).filter((e) => e.data && e.data.startsWith(ym));
         const sum = (typ) => list.filter((e) => e.typ === typ).reduce((a, e) => a + entryTotal(e), 0);
         const p = [['paliwo', sum('tank')], ['serwis', sum('serwis')], ['wydatki', sum('wydatek')]].filter(([, x]) => x > 0);
-        if (p.length) parts.push(`${vName(v)} – ${p.map(([l, x]) => `${l} ${zl(Math.round(x))}`).join(', ')}`);
+        if (p.length) parts.push(`${vName(v)}: ${p.map(([l, x]) => `${l} ${zl(Math.round(x))}`).join(', ')}`);
       }
-      return parts.length ? `${cap(MONTHS[m])}: ${parts.join('; ')}` : null;
+      if (!parts.length) return null;
+      const title = `Koszty – ${MONTHS[m]}`;
+      return { title, body: parts.join('\n'), label: title, line: `${title}: ${parts.join('; ')}` };
     };
     const y = now.getFullYear(), m = now.getMonth();
     const prev = summary(m === 0 ? y - 1 : y, m === 0 ? 11 : m - 1);
@@ -177,14 +184,15 @@ export function buildPlan(now = new Date()) {
     .slice(0, 64)
     .map((d) => {
       const items = d.items.slice().sort((a, b) => a.prio - b.prio);
-      return { at: d.at, lines: items.map((x) => x.line), extra: items[0].extra || {}, onlySummary: items.every((x) => x.prio === 7) };
+      const [top, ...rest] = items;
+      return {
+        at: d.at,
+        title: top.title,
+        body: [top.body, ...rest.map((x) => x.line)].join('\n'),
+        labels: items.map((x) => x.label),
+        extra: top.extra || {}
+      };
     });
-}
-
-function title(d) {
-  if (d.onlySummary) return 'Garaż – podsumowanie miesiąca';
-  const n = d.lines.length;
-  return n === 1 ? 'Garaż – przypomnienie' : `Garaż – ${n} ${plural(n, 'przypomnienie', 'przypomnienia', 'przypomnień')}`;
 }
 
 export async function rescheduleNotifications() {
@@ -204,9 +212,9 @@ export async function rescheduleNotifications() {
   await ln.schedule({
     notifications: plan.map((d) => ({
       id: Number(isoDate(d.at).replace(/-/g, '')),
-      title: title(d),
-      body: d.lines.join('\n'),
-      largeBody: d.lines.join('\n'),
+      title: d.title,
+      body: d.body,
+      largeBody: d.body,
       channelId: CHANNEL,
       smallIcon: 'ic_stat_garaz',
       iconColor: '#B8520F',
@@ -231,7 +239,7 @@ export async function testNotification() {
   await ln.schedule({
     notifications: [{
       id: 1,
-      title: 'Garaż – próba',
+      title: 'Powiadomienie testowe',
       body: 'Tak będą wyglądać przypomnienia.',
       channelId: CHANNEL,
       smallIcon: 'ic_stat_garaz',
@@ -255,9 +263,9 @@ export function onNotificationTap(fn) {
 export async function shareBackup(fileName, json) {
   const fs = plugin('Filesystem');
   const share = plugin('Share');
-  if (!fs || !share) throw new Error('Brak wtyczek do zapisu pliku.');
+  if (!fs || !share) { const e = new Error('Brak wtyczek Filesystem/Share'); e.code = 'noPlugins'; throw e; }
   const res = await fs.writeFile({ path: fileName, data: json, directory: 'CACHE', encoding: 'utf8' });
-  await share.share({ title: 'Kopia danych Garażu', dialogTitle: 'Zapisz kopię', files: [res.uri] });
+  await share.share({ title: 'Kopia zapasowa Garażu', dialogTitle: 'Zapisz albo wyślij kopię', files: [res.uri] });
 }
 
 // ---------- automatyczna kopia do Dokumenty/Garaż ----------
@@ -290,6 +298,7 @@ export async function autoBackup({ force = false } = {}) {
     } catch (e) { /* sprzątanie nieobowiązkowe */ }
     st.autoBackup = { last: t, ok: true, err: null, tried: t, file: name };
   } catch (e) {
+    console.error('Kopia automatyczna:', e); // szczegóły tylko w logu, na ekranie zwykły komunikat
     st.autoBackup = { last: prev.last || null, ok: false, err: (e && e.message) || 'nieznany błąd', tried: t, file: prev.file || null };
   }
   S.save();

@@ -428,3 +428,12 @@ body::before {
 .choice.three button { height: 42px; padding: 0 6px; font-size: 14px; border-radius: 12px; background: var(--bg); }
 .choice.three button.on { background: var(--primary); }
 .choice.small + .switches.flat { margin-top: 6px; }
+
+/* okno potwierdzenia (zamiast systemowego confirm/alert) */
+.sheet-wrap.dlg { z-index: 50; }
+.sheet:focus { outline: none; }
+.dlg-text { margin: 0 0 4px; font-size: 15px; line-height: 1.45; color: var(--muted); }
+.dlg-actions { display: flex; gap: 10px; margin-top: 18px; }
+.sheet .dlg-actions .btn { flex: 1 1 0; width: auto; min-width: 0; padding: 0 12px; }
+.btn.warn { background: var(--late-text); color: var(--card); }
+.sheet .dlg-actions .btn.light { background: var(--bg); }

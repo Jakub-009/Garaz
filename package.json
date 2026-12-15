@@ -1,6 +1,6 @@
 {
   "name": "garaz",
-  "version": "1.9.1",
+  "version": "1.10.0",
   "private": true,
   "description": "Garaż – tankowania, serwis, koszty i terminy pojazdów (PWA + aplikacja Android)",
   "type": "module",

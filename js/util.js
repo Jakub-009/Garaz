@@ -1,6 +1,14 @@
 // Formatowanie i drobne pomocniki
 export const MONTHS = ['styczeń', 'luty', 'marzec', 'kwiecień', 'maj', 'czerwiec', 'lipiec', 'sierpień', 'wrzesień', 'październik', 'listopad', 'grudzień'];
 
+// Odmiana po liczbie: plural(1, 'wpis', 'wpisy', 'wpisów') → 'wpis'; 2 → 'wpisy'; 5 → 'wpisów'
+export function plural(n, one, few, many) {
+  n = Math.abs(Math.round(n));
+  if (n === 1) return one;
+  const d = n % 10, h = n % 100;
+  return d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+}
+
 export function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
